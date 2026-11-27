@@ -379,6 +379,19 @@ impl DeviceWindows {
         }
     }
 
+    pub unsafe fn is_device_visible(&self, id: VirtualDeviceId) -> bool {
+        match id {
+            VirtualDeviceId::LedDisplay => self.led_win.is_visible(),
+            VirtualDeviceId::TrafficLights => self.traffic_win.is_visible(),
+            VirtualDeviceId::StepperMotor => self.stepper_win.is_visible(),
+            VirtualDeviceId::Thermometer => self.thermo_win.is_visible(),
+            VirtualDeviceId::Robot => self.robot_win.is_visible(),
+            VirtualDeviceId::Printer => self.printer_win.is_visible(),
+            VirtualDeviceId::Simple => self.simple_win.is_visible(),
+            VirtualDeviceId::VgaState => self.vga_win.is_visible(),
+        }
+    }
+
     pub unsafe fn open_device(&self, id: VirtualDeviceId) {
         match id {
             VirtualDeviceId::LedDisplay => self.led_win.present(),

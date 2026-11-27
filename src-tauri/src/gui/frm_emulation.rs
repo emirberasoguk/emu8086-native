@@ -568,6 +568,7 @@ unsafe extern "C" fn on_emu_step_over(_w: *mut GtkWidget, _data: gpointer) {
         app.stop_running();
         let _ = app.cpu.step_over();
         app.devices.tick_all_once(&mut app.cpu.port_bus);
+        app.auto_open_port_devices();
         app.refresh_all();
     });
 }
