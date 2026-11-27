@@ -1,0 +1,111 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+env:
+  RUNE_REV: dacf5d89ba56939c5ff2565c7e6a2983f7f7e276
+
+jobs:
+  build-windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Checkout pinned anomalyco/rune
+        shell: bash
+        run: |
+          git clone https://github.com/anomalyco/rune.git "$RUNNER_TEMP/rune"
+          git -C "$RUNNER_TEMP/rune" checkout "$RUNE_REV"
+          sed -i.bak "s|/home/emir/.local/share/rune|$RUNNER_TEMP/rune|g" Cargo.toml
+      - name: Build Windows portable exe
+        run: cargo build --release --target x86_64-pc-windows-msvc -p emu8086-rune
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emu8086-windows-x64
+          path: target/x86_64-pc-windows-msvc/release/emu8086-rune.exe
+
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Checkout pinned anomalyco/rune
+        run: |
+          git clone https://github.com/anomalyco/rune.git "$RUNNER_TEMP/rune"
+          git -C "$RUNNER_TEMP/rune" checkout "$RUNE_REV"
+          sed -i "s|/home/emir/.local/share/rune|$RUNNER_TEMP/rune|g" Cargo.toml
+      - name: Build Linux release (glibc 2.35 compatible)
+        run: |
+          cargo build --release -p emu8086-rune
+          ldd target/release/emu8086-rune | grep -Ei 'gtk|qt|webkit|cairo' && exit 1 || echo "LDD CLEAN"
+      - name: Package .tar.gz, .deb, .rpm, and AppDir
+        run: |
+          mkdir -p dist/deb/usr/bin dist/deb/DEBIAN dist/AppDir/usr/bin
+          cp target/release/emu8086-rune dist/deb/usr/bin/emu8086
+          cp target/release/emu8086-rune dist/AppDir/usr/bin/emu8086
+          tar -C target/release -czf emu8086-linux-x86_64.tar.gz emu8086-rune
+          printf "Package: emu8086\nVersion: 4.8.0\nSection: devel\nPriority: optional\nArchitecture: amd64\nMaintainer: emu8086 contributors\nDescription: Native GPU-rendered 8086 Assembler, Emulator & Smart IDE (Rune)\n" > dist/deb/DEBIAN/control
+          dpkg-deb --build dist/deb emu8086_4.8.0_amd64.deb
+          sudo apt-get update && sudo apt-get install -y rpm
+          mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          cp target/release/emu8086-rune ~/rpmbuild/SOURCES/emu8086
+          printf "Name: emu8086\nVersion: 4.8.0\nRelease: 1\nSummary: Native GPU-rendered 8086 Assembler, Emulator & Smart IDE\nLicense: MIT\n%%description\nNative GPU-rendered 8086 Assembler, Emulator & Smart IDE powered by Rune.\n%%install\nmkdir -p %%{buildroot}/usr/bin\ninstall -m755 %%{_sourcedir}/emu8086 %%{buildroot}/usr/bin/emu8086\n%%files\n/usr/bin/emu8086\n" > ~/rpmbuild/SPECS/emu8086.spec
+          rpmbuild -bb ~/rpmbuild/SPECS/emu8086.spec
+          cp ~/rpmbuild/RPMS/x86_64/emu8086-*.rpm .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emu8086-linux-x86_64
+          path: |
+            emu8086-linux-x86_64.tar.gz
+            emu8086_4.8.0_amd64.deb
+            emu8086-*.rpm
+
+  build-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Checkout pinned anomalyco/rune
+        run: |
+          git clone https://github.com/anomalyco/rune.git "$RUNNER_TEMP/rune"
+          git -C "$RUNNER_TEMP/rune" checkout "$RUNE_REV"
+          sed -i.bak "s|/home/emir/.local/share/rune|$RUNNER_TEMP/rune|g" Cargo.toml
+      - name: Build Universal macOS binary & .dmg
+        run: |
+          cargo build --release --target aarch64-apple-darwin -p emu8086-rune
+          cargo build --release --target x86_64-apple-darwin -p emu8086-rune
+          lipo -create \
+            target/aarch64-apple-darwin/release/emu8086-rune \
+            target/x86_64-apple-darwin/release/emu8086-rune \
+            -output emu8086-universal
+          mkdir -p emu8086.app/Contents/MacOS
+          cp emu8086-universal emu8086.app/Contents/MacOS/emu8086
+          hdiutil create -volname "emu8086" -srcfolder emu8086.app -ov -format UDZO emu8086-macos-universal.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emu8086-macos-universal
+          path: |
+            emu8086-universal
+            emu8086-macos-universal.dmg
+
+  publish:
+    needs: [build-windows, build-linux, build-macos]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Generate SHA256SUMS
+        run: (cd dist && find . -type f -exec sha256sum {} + > SHA256SUMS.txt)
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/**/*

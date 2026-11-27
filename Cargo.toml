@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = [
+    "src-tauri",
+    "crates/emu8086-smart",
+    "crates/emu8086-rune",
+]
+exclude = ["spikes/rune-demos"]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+version = "4.8.0"
+
+[workspace.dependencies]
+emu8086_core = { package = "emu8086-native", path = "src-tauri" }
+emu8086-smart = { path = "crates/emu8086-smart" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rune = { path = "/home/emir/.local/share/rune/crates/rune", default-features = false, features = ["embedded-fonts", "native-file-dialog", "wayland-csd-title", "metal-backend", "dbus", "tooling"] }
+
+[patch.crates-io]
+wgpu-hal = { path = "/home/emir/.local/share/rune/vendor/wgpu-hal" }
+naga = { path = "/home/emir/.local/share/rune/vendor/naga" }
+winit = { path = "/home/emir/.local/share/rune/vendor/winit" }
+sctk-adwaita = { path = "/home/emir/.local/share/rune/vendor/sctk-adwaita" }
+parley_engine = { path = "/home/emir/.local/share/rune/vendor/parley_engine" }
+accesskit_windows = { path = "/home/emir/.local/share/rune/vendor/accesskit_windows" }
+accesskit_macos = { path = "/home/emir/.local/share/rune/vendor/accesskit_macos" }
+accesskit_atspi_common = { path = "/home/emir/.local/share/rune/vendor/accesskit_atspi_common" }

@@ -10,14 +10,15 @@ use crate::cpu::interrupts::{
 };
 use crate::devices::PortBus;
 use crate::types::{
-    flag_masks, hex4, phys_addr, AluLastOp, AssemblerResult, CpuStatus, FpuState, KeyEvent8086,
-    MouseState, OutputFormat, RegisterState, ScreenState, StepResult,
+    flag_masks, hex4, phys_addr, AluLastOp, AssemblerResult, CpuStatus, EffectiveAddrPreview,
+    FpuState, KeyEvent8086, MouseState, OutputFormat, RegisterState, ScreenState, StackAnnotation,
+    StackTag, StepResult,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 const RAM_SIZE: usize = 0x110000; // 1MB + 64KB HMA
-const MAX_UNDO_FRAMES: usize = 500;
+const MAX_UNDO_FRAMES: usize = 2000;
 
 const fn build_parity_table() -> [u8; 256] {
     let mut table = [0u8; 256];
@@ -99,6 +100,10 @@ pub struct Cpu8086 {
     pub exit_code: u8,
     pub step_count: u64,
     pub breakpoints: HashSet<usize>,
+    pub watchpoints: HashSet<usize>,
+    last_watchpoint_hit: Option<usize>,
+    pub last_step_ports: Vec<u16>,
+    pub stack_annotations: HashMap<u16, StackAnnotation>,
     pub stop_condition: StopCondition,
 
     pub dta_segment: u16,
@@ -146,6 +151,10 @@ impl Cpu8086 {
             exit_code: 0,
             step_count: 0,
             breakpoints: HashSet::new(),
+            watchpoints: HashSet::new(),
+            last_watchpoint_hit: None,
+            last_step_ports: Vec::new(),
+            stack_annotations: HashMap::new(),
             stop_condition: StopCondition::default(),
             dta_segment: 0x0100,
             dta_offset: 0x0080,
@@ -198,6 +207,9 @@ impl Cpu8086 {
         self.fpu = FpuState::default();
         self.undo_history.clear();
         self.active_undo = None;
+        self.last_watchpoint_hit = None;
+        self.last_step_ports.clear();
+        self.stack_annotations.clear();
     }
 
     pub fn load_program(&mut self, res: &AssemblerResult) {
@@ -375,6 +387,9 @@ impl Cpu8086 {
         if let Some(undo) = self.active_undo.as_mut() {
             undo.mem_delta.entry(a).or_insert(self.ram[a]);
         }
+        if self.watchpoints.contains(&a) {
+            self.last_watchpoint_hit = Some(a);
+        }
         self.ram[a] = val;
     }
 
@@ -433,7 +448,25 @@ impl Cpu8086 {
         self.write_mem16(seg, off, val);
     }
 
+    #[inline]
+    fn record_step_port(&mut self, port: u16) {
+        if !self.last_step_ports.contains(&port) {
+            self.last_step_ports.push(port);
+        }
+    }
+
+    pub fn read_port8(&mut self, port: u16) -> u8 {
+        self.record_step_port(port);
+        self.port_bus.read_byte(port)
+    }
+
+    pub fn read_port16(&mut self, port: u16) -> u16 {
+        self.record_step_port(port);
+        self.port_bus.read_word(port)
+    }
+
     pub fn write_port8(&mut self, port: u16, val: u8) {
+        self.record_step_port(port);
         if let Some(undo) = self.active_undo.as_mut() {
             undo.port_delta
                 .entry(port)
@@ -443,6 +476,7 @@ impl Cpu8086 {
     }
 
     pub fn write_port16(&mut self, port: u16, val: u16) {
+        self.record_step_port(port);
         let p_hi = port.wrapping_add(1);
         if let Some(undo) = self.active_undo.as_mut() {
             undo.port_delta
@@ -1135,6 +1169,8 @@ impl Cpu8086 {
     // --- Execution ---
 
     pub fn step(&mut self) -> StepResult {
+        self.last_step_ports.clear();
+        self.last_watchpoint_hit = None;
         if matches!(self.status, CpuStatus::Halted | CpuStatus::Error) {
             return StepResult {
                 executed: None,
@@ -1142,6 +1178,7 @@ impl Cpu8086 {
                 changed_regs: Vec::new(),
                 error: self.error_message.clone(),
                 stop_condition_matched: None,
+                watchpoint_hit: None,
             };
         }
 
@@ -1187,6 +1224,7 @@ impl Cpu8086 {
                     changed_regs: self.diff_regs(&start_regs),
                     error: Some(err_msg),
                     stop_condition_matched: None,
+                    watchpoint_hit: self.last_watchpoint_hit.take(),
                 };
             }
         };
@@ -1201,7 +1239,46 @@ impl Cpu8086 {
                 changed_regs: self.diff_regs(&start_regs),
                 error: None,
                 stop_condition_matched: None,
+                watchpoint_hit: self.last_watchpoint_hit.take(),
             };
+        }
+
+        // Update stack frame visualizer metadata
+        let sp_after = self.regs.sp;
+        let sp_before = start_regs.sp;
+        if sp_after < sp_before {
+            let ret_ip = start_ip.wrapping_add(decoded.length as u16);
+            if decoded.is_call {
+                self.stack_annotations.insert(
+                    sp_after,
+                    StackAnnotation {
+                        sp: sp_after,
+                        tag: StackTag::CallReturn,
+                        label: format!("ret {:04X}:{:04X}", start_cs, ret_ip),
+                    },
+                );
+            } else if decoded.is_int {
+                self.stack_annotations.insert(
+                    sp_after,
+                    StackAnnotation {
+                        sp: sp_after,
+                        tag: StackTag::IntReturn,
+                        label: format!("iret {:04X}:{:04X}", start_cs, ret_ip),
+                    },
+                );
+            } else if decoded.mnemonic.to_ascii_lowercase().starts_with("push") {
+                self.stack_annotations.insert(
+                    sp_after,
+                    StackAnnotation {
+                        sp: sp_after,
+                        tag: StackTag::Push,
+                        label: decoded.text.clone(),
+                    },
+                );
+            }
+        } else if sp_after > sp_before {
+            self.stack_annotations
+                .retain(|&sp_key, _| sp_key < sp_before || sp_key >= sp_after);
         }
 
         self.step_count += 1;
@@ -1228,6 +1305,7 @@ impl Cpu8086 {
             changed_regs: self.diff_regs(&start_regs),
             error: self.error_message.clone(),
             stop_condition_matched: None,
+            watchpoint_hit: self.last_watchpoint_hit.take(),
         }
     }
 
@@ -1239,12 +1317,21 @@ impl Cpu8086 {
                 changed_regs: Vec::new(),
                 error: self.error_message.clone(),
                 stop_condition_matched: None,
+                watchpoint_hit: None,
             };
         }
         let start_regs = self.regs;
         let first = disassemble_one(&self.ram, self.regs.cs, self.regs.ip);
+        let mnem = first.mnemonic.to_ascii_lowercase();
+        let text_lc = first.text.to_ascii_lowercase();
+        let is_rep = mnem.starts_with("rep")
+            || text_lc.starts_with("rep ")
+            || text_lc.starts_with("repe ")
+            || text_lc.starts_with("repz ")
+            || text_lc.starts_with("repne ")
+            || text_lc.starts_with("repnz ");
         let should_step_over =
-            first.is_call || first.is_int || first.mnemonic.starts_with("loop");
+            first.is_call || first.is_int || mnem.starts_with("loop") || is_rep;
 
         if !should_step_over {
             return self.step();
@@ -1253,15 +1340,23 @@ impl Cpu8086 {
         let ret_seg = self.regs.cs;
         let ret_off = self.regs.ip.wrapping_add(first.length as u16);
 
+        let mut ports_seen: Vec<u16> = Vec::new();
         let mut last = self.step();
+        ports_seen.extend(self.last_step_ports.iter().copied());
         let mut guard = 0usize;
         while matches!(last.status, CpuStatus::Paused | CpuStatus::Running)
             && (self.regs.cs != ret_seg || self.regs.ip != ret_off)
+            && last.watchpoint_hit.is_none()
+            && !self.breakpoints.contains(&phys_addr(self.regs.cs, self.regs.ip))
             && guard < 500_000
         {
             last = self.step();
+            ports_seen.extend(self.last_step_ports.iter().copied());
             guard += 1;
         }
+        ports_seen.sort_unstable();
+        ports_seen.dedup();
+        self.last_step_ports = ports_seen;
 
         StepResult {
             executed: Some(first),
@@ -1269,6 +1364,7 @@ impl Cpu8086 {
             changed_regs: self.diff_regs(&start_regs),
             error: last.error,
             stop_condition_matched: None,
+            watchpoint_hit: last.watchpoint_hit,
         }
     }
 
@@ -1329,6 +1425,7 @@ impl Cpu8086 {
             changed_regs: Vec::new(),
             error: self.error_message.clone(),
             stop_condition_matched: None,
+            watchpoint_hit: None,
         };
 
         for _ in 0..max_steps {
@@ -1343,6 +1440,11 @@ impl Cpu8086 {
                 last.status,
                 CpuStatus::Halted | CpuStatus::Error | CpuStatus::WaitingKey
             ) {
+                break;
+            }
+            if last.watchpoint_hit.is_some() {
+                self.status = CpuStatus::Paused;
+                last.status = CpuStatus::Paused;
                 break;
             }
             if self.breakpoints.contains(&phys_addr(self.regs.cs, self.regs.ip)) {
@@ -1368,7 +1470,204 @@ impl Cpu8086 {
             changed_regs: self.diff_regs(&start_regs),
             error: last.error,
             stop_condition_matched: last.stop_condition_matched,
+            watchpoint_hit: last.watchpoint_hit,
         }
+    }
+
+    pub fn run_to_phys(&mut self, target_phys: usize, max_steps: usize) -> StepResult {
+        let start_regs = self.regs;
+        let mut last = StepResult {
+            executed: None,
+            status: self.status,
+            changed_regs: Vec::new(),
+            error: self.error_message.clone(),
+            stop_condition_matched: None,
+            watchpoint_hit: None,
+        };
+
+        for _ in 0..max_steps {
+            if phys_addr(self.regs.cs, self.regs.ip) == target_phys {
+                self.status = CpuStatus::Paused;
+                last.status = CpuStatus::Paused;
+                break;
+            }
+            if matches!(
+                self.status,
+                CpuStatus::Halted | CpuStatus::Error | CpuStatus::WaitingKey
+            ) {
+                break;
+            }
+            last = self.step();
+            if matches!(
+                last.status,
+                CpuStatus::Halted | CpuStatus::Error | CpuStatus::WaitingKey
+            ) {
+                break;
+            }
+            if last.watchpoint_hit.is_some() {
+                self.status = CpuStatus::Paused;
+                last.status = CpuStatus::Paused;
+                break;
+            }
+            if phys_addr(self.regs.cs, self.regs.ip) == target_phys
+                || self.breakpoints.contains(&phys_addr(self.regs.cs, self.regs.ip))
+            {
+                self.status = CpuStatus::Paused;
+                last.status = CpuStatus::Paused;
+                break;
+            }
+        }
+
+        StepResult {
+            executed: last.executed,
+            status: self.status,
+            changed_regs: self.diff_regs(&start_regs),
+            error: last.error,
+            stop_condition_matched: last.stop_condition_matched,
+            watchpoint_hit: last.watchpoint_hit,
+        }
+    }
+
+    pub fn run_to_next_int(&mut self, max_steps: usize) -> StepResult {
+        let start_regs = self.regs;
+        let mut last = StepResult {
+            executed: None,
+            status: self.status,
+            changed_regs: Vec::new(),
+            error: self.error_message.clone(),
+            stop_condition_matched: None,
+            watchpoint_hit: None,
+        };
+
+        let mut ports_seen: Vec<u16> = Vec::new();
+        for _ in 0..max_steps {
+            let next = disassemble_one(&self.ram, self.regs.cs, self.regs.ip);
+            if next.is_int {
+                self.status = CpuStatus::Paused;
+                last.status = CpuStatus::Paused;
+                break;
+            }
+            if matches!(
+                self.status,
+                CpuStatus::Halted | CpuStatus::Error | CpuStatus::WaitingKey
+            ) {
+                break;
+            }
+            last = self.step();
+            ports_seen.extend(self.last_step_ports.iter().copied());
+            if matches!(
+                last.status,
+                CpuStatus::Halted | CpuStatus::Error | CpuStatus::WaitingKey
+            ) {
+                break;
+            }
+            if last.watchpoint_hit.is_some() {
+                self.status = CpuStatus::Paused;
+                last.status = CpuStatus::Paused;
+                break;
+            }
+            if self.breakpoints.contains(&phys_addr(self.regs.cs, self.regs.ip)) {
+                self.status = CpuStatus::Paused;
+                last.status = CpuStatus::Paused;
+                break;
+            }
+        }
+        ports_seen.sort_unstable();
+        ports_seen.dedup();
+        self.last_step_ports = ports_seen;
+
+        StepResult {
+            executed: last.executed,
+            status: self.status,
+            changed_regs: self.diff_regs(&start_regs),
+            error: last.error,
+            stop_condition_matched: last.stop_condition_matched,
+            watchpoint_hit: last.watchpoint_hit,
+        }
+    }
+
+    pub fn preview_effective_address(&self) -> Option<EffectiveAddrPreview> {
+        let decoded = disassemble_one(&self.ram, self.regs.cs, self.regs.ip);
+        let ops = decoded.operands.as_str();
+        let open = ops.find('[')?;
+        let close_rel = ops[open + 1..].find(']')?;
+        let inner = ops[open + 1..open + 1 + close_rel].trim();
+        if inner.is_empty() {
+            return None;
+        }
+
+        // Check for segment override prefix immediately before '[' (e.g. "es:[bx+si]")
+        let before = ops[..open].trim().to_ascii_lowercase();
+        let seg_override = if before.ends_with("es:") {
+            Some(self.regs.es)
+        } else if before.ends_with("cs:") {
+            Some(self.regs.cs)
+        } else if before.ends_with("ss:") {
+            Some(self.regs.ss)
+        } else if before.ends_with("ds:") {
+            Some(self.regs.ds)
+        } else {
+            None
+        };
+
+        let expr_clean = inner.replace(' ', "").to_ascii_lowercase();
+        let mut off: i32 = 0;
+        let mut uses_bp = false;
+
+        // Parse +/- separated tokens
+        let mut idx = 0usize;
+        let bytes = expr_clean.as_bytes();
+        while idx < bytes.len() {
+            let mut sign = 1i32;
+            if bytes[idx] == b'+' {
+                idx += 1;
+            } else if bytes[idx] == b'-' {
+                sign = -1;
+                idx += 1;
+            }
+            let start = idx;
+            while idx < bytes.len() && bytes[idx] != b'+' && bytes[idx] != b'-' {
+                idx += 1;
+            }
+            let tok = &expr_clean[start..idx];
+            if tok.is_empty() {
+                continue;
+            }
+            let val: i32 = match tok {
+                "bx" => self.regs.bx as i32,
+                "bp" => {
+                    uses_bp = true;
+                    self.regs.bp as i32
+                }
+                "si" => self.regs.si as i32,
+                "di" => self.regs.di as i32,
+                _ => {
+                    if let Some(hex) = tok.strip_prefix("0x") {
+                        i32::from_str_radix(hex, 16).ok()?
+                    } else if let Some(hex) = tok.strip_suffix('h') {
+                        i32::from_str_radix(hex, 16).ok()?
+                    } else {
+                        tok.parse::<i32>().ok()?
+                    }
+                }
+            };
+            off = off.wrapping_add(sign * val);
+        }
+
+        let off16 = (off as i16) as u16;
+        let seg = seg_override.unwrap_or(if uses_bp { self.regs.ss } else { self.regs.ds });
+        let phys = phys_addr(seg, off16);
+        let byte_val = self.ram[phys];
+        let word_val = self.read_mem16(seg, off16);
+
+        Some(EffectiveAddrPreview {
+            seg,
+            off: off16,
+            phys,
+            byte_val,
+            word_val,
+            expr: format!("[{}]", inner),
+        })
     }
 
     fn diff_regs(&self, prev: &RegisterState) -> Vec<String> {
@@ -1748,10 +2047,10 @@ impl Cpu8086 {
                 for _ in 0..count {
                     if is_in {
                         if is_word {
-                            let v = self.port_bus.read_word(self.regs.dx);
+                            let v = self.read_port16(self.regs.dx);
                             self.write_mem16(self.regs.es, self.regs.di, v);
                         } else {
-                            let v = self.port_bus.read_byte(self.regs.dx);
+                            let v = self.read_port8(self.regs.dx);
                             self.write_mem8(self.regs.es, self.regs.di, v);
                         }
                         self.regs.di = self.regs.di.wrapping_add(step_u16);
@@ -2323,13 +2622,13 @@ impl Cpu8086 {
             // IN / OUT
             0xE4 => {
                 let p = self.fetch8() as u16;
-                let v = self.port_bus.read_byte(p);
+                let v = self.read_port8(p);
                 self.set_reg8(0, v);
                 Ok(InterruptOutcome::Continue)
             }
             0xE5 => {
                 let p = self.fetch8() as u16;
-                self.regs.ax = self.port_bus.read_word(p);
+                self.regs.ax = self.read_port16(p);
                 Ok(InterruptOutcome::Continue)
             }
             0xE6 => {
@@ -2343,12 +2642,12 @@ impl Cpu8086 {
                 Ok(InterruptOutcome::Continue)
             }
             0xEC => {
-                let v = self.port_bus.read_byte(self.regs.dx);
+                let v = self.read_port8(self.regs.dx);
                 self.set_reg8(0, v);
                 Ok(InterruptOutcome::Continue)
             }
             0xED => {
-                self.regs.ax = self.port_bus.read_word(self.regs.dx);
+                self.regs.ax = self.read_port16(self.regs.dx);
                 Ok(InterruptOutcome::Continue)
             }
             0xEE => {
@@ -3571,5 +3870,144 @@ mod tests {
 
         let _ = std::fs::remove_file(&io_path);
         let _ = std::fs::remove_file(&hw_path);
+    }
+
+    #[test]
+    fn test_max_undo_frames_2000() {
+        assert_eq!(MAX_UNDO_FRAMES, 2000);
+        let mut cpu = Cpu8086::new();
+        let base = phys_addr(cpu.regs.cs, cpu.regs.ip);
+        // 600 NOPs followed by HLT
+        for i in 0..600 {
+            cpu.ram[base + i] = 0x90;
+        }
+        cpu.ram[base + 600] = 0xF4;
+        for _ in 0..600 {
+            cpu.step();
+        }
+        assert_eq!(cpu.undo_history.len(), 600);
+        assert!(cpu.step_back());
+        assert_eq!(cpu.undo_history.len(), 599);
+    }
+
+    #[test]
+    fn test_watchpoints_trigger_and_stop_batch() {
+        let mut cpu = Cpu8086::new();
+        let target_phys = phys_addr(cpu.regs.ds, 0x0500);
+        cpu.watchpoints.insert(target_phys);
+        let base = phys_addr(cpu.regs.cs, cpu.regs.ip);
+        // NOP; MOV BYTE PTR [0500h], 42h; NOP; HLT
+        let code: [u8; 8] = [0x90, 0xC6, 0x06, 0x00, 0x05, 0x42, 0x90, 0xF4];
+        for (i, &b) in code.iter().enumerate() {
+            cpu.ram[base + i] = b;
+        }
+        let res = cpu.run_batch(10);
+        assert_eq!(res.watchpoint_hit, Some(target_phys));
+        assert_eq!(res.status, CpuStatus::Paused);
+        assert_eq!(cpu.ram[target_phys], 0x42);
+    }
+
+    #[test]
+    fn test_last_step_ports_tracking() {
+        let mut cpu = Cpu8086::new();
+        let base = phys_addr(cpu.regs.cs, cpu.regs.ip);
+        // OUT 0x10, AL; IN AL, 0x20; NOP
+        let code: [u8; 5] = [0xE6, 0x10, 0xE4, 0x20, 0x90];
+        for (i, &b) in code.iter().enumerate() {
+            cpu.ram[base + i] = b;
+        }
+        cpu.step();
+        assert_eq!(cpu.last_step_ports, vec![0x10]);
+        cpu.step();
+        assert_eq!(cpu.last_step_ports, vec![0x20]);
+        cpu.step();
+        assert!(cpu.last_step_ports.is_empty());
+    }
+
+    #[test]
+    fn test_smart_stepping_rep_run_to_phys_and_next_int() {
+        let mut cpu = Cpu8086::new();
+        let base = phys_addr(cpu.regs.cs, cpu.regs.ip);
+        cpu.regs.cx = 3;
+        cpu.regs.di = 0x0400;
+        cpu.regs.ax = 0x00AA;
+        // REP STOSB (F3 AA); NOP (90); INT 21h (CD 21)
+        let code: [u8; 5] = [0xF3, 0xAA, 0x90, 0xCD, 0x21];
+        for (i, &b) in code.iter().enumerate() {
+            cpu.ram[base + i] = b;
+        }
+        cpu.step_over();
+        assert_eq!(cpu.regs.cx, 0);
+        assert_eq!(cpu.regs.ip, 0x0102);
+
+        // run_to_phys to 0x0103 (INT 21h)
+        let target = phys_addr(cpu.regs.cs, 0x0103);
+        let r1 = cpu.run_to_phys(target, 10);
+        assert_eq!(r1.status, CpuStatus::Paused);
+        assert_eq!(cpu.regs.ip, 0x0103);
+
+        // Reset and test run_to_next_int
+        cpu.reset();
+        let base2 = phys_addr(cpu.regs.cs, cpu.regs.ip);
+        let code2: [u8; 4] = [0x90, 0x90, 0xCD, 0x21];
+        for (i, &b) in code2.iter().enumerate() {
+            cpu.ram[base2 + i] = b;
+        }
+        let r2 = cpu.run_to_next_int(10);
+        assert_eq!(r2.status, CpuStatus::Paused);
+        assert_eq!(cpu.regs.ip, 0x0102);
+    }
+
+    #[test]
+    fn test_preview_effective_address() {
+        let mut cpu = Cpu8086::new();
+        cpu.regs.bx = 0x0200;
+        cpu.regs.si = 0x0010;
+        let phys = phys_addr(cpu.regs.ds, 0x0214);
+        cpu.ram[phys] = 0x78;
+        cpu.ram[phys + 1] = 0x56;
+        let base = phys_addr(cpu.regs.cs, cpu.regs.ip);
+        // MOV AX, [BX+SI+4] -> 8B 40 04
+        cpu.ram[base] = 0x8B;
+        cpu.ram[base + 1] = 0x40;
+        cpu.ram[base + 2] = 0x04;
+
+        let preview = cpu.preview_effective_address().expect("should preview EA");
+        assert_eq!(preview.seg, cpu.regs.ds);
+        assert_eq!(preview.off, 0x0214);
+        assert_eq!(preview.phys, phys);
+        assert_eq!(preview.byte_val, 0x78);
+        assert_eq!(preview.word_val, 0x5678);
+    }
+
+    #[test]
+    fn test_stack_annotations_lifecycle() {
+        let mut cpu = Cpu8086::new();
+        let base = phys_addr(cpu.regs.cs, cpu.regs.ip);
+        // PUSH AX (50); CALL +2 (E8 02 00); POP AX (58); HLT (F4); RET (C3)
+        let code: [u8; 7] = [0x50, 0xE8, 0x02, 0x00, 0x58, 0xF4, 0xC3];
+        for (i, &b) in code.iter().enumerate() {
+            cpu.ram[base + i] = b;
+        }
+        cpu.step(); // PUSH AX
+        let sp_push = cpu.regs.sp;
+        assert_eq!(cpu.stack_annotations.get(&sp_push).unwrap().tag, StackTag::Push);
+
+        cpu.step(); // CALL
+        let sp_call = cpu.regs.sp;
+        assert_eq!(
+            cpu.stack_annotations.get(&sp_call).unwrap().tag,
+            StackTag::CallReturn
+        );
+
+        cpu.step(); // RET
+        assert!(!cpu.stack_annotations.contains_key(&sp_call));
+        assert!(cpu.stack_annotations.contains_key(&sp_push));
+
+        cpu.step(); // POP AX
+        assert!(cpu.stack_annotations.is_empty());
+
+        cpu.reset();
+        assert!(cpu.stack_annotations.is_empty());
     }
 }

@@ -1119,7 +1119,11 @@ export function encodeInstruction(
     // Mem, imm
     if (dest.kind === 'mem' && src.kind === 'imm') {
       const sz: 1 | 2 =
-        dest.size === 2 || src.isRelocatableSeg || src.value > 255 || src.value < -128 ? 2 : 1;
+        dest.size === 1
+          ? 1
+          : dest.size === 2 || src.isRelocatableSeg || src.value > 255 || src.value < -128
+            ? 2
+            : 1;
       const mrm = encodeMemModRm(aluOp, dest, opts.isPass1);
       if (sz === 1) {
         return emitWithSegPrefix(dest, [0x80, mrm.modrm, ...mrm.dispBytes, lo(src.value)]);
@@ -1211,7 +1215,11 @@ export function encodeInstruction(
     // Mem, Imm -> C6 /0 ib / C7 /0 iw
     if (dest.kind === 'mem' && src.kind === 'imm') {
       const sz: 1 | 2 =
-        dest.size === 2 || src.isRelocatableSeg || src.value > 255 || src.value < -128 ? 2 : 1;
+        dest.size === 1
+          ? 1
+          : dest.size === 2 || src.isRelocatableSeg || src.value > 255 || src.value < -128
+            ? 2
+            : 1;
       const mrm = encodeMemModRm(0, dest, opts.isPass1);
       if (sz === 1) {
         return emitWithSegPrefix(dest, [0xc6, mrm.modrm, ...mrm.dispBytes, lo(src.value)]);

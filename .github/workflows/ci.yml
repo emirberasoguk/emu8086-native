@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: [main, rune]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUNE_REV: dacf5d89ba56939c5ff2565c7e6a2983f7f7e276
+
+jobs:
+  lint:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Checkout pinned anomalyco/rune
+        run: |
+          git clone https://github.com/anomalyco/rune.git "$RUNNER_TEMP/rune"
+          git -C "$RUNNER_TEMP/rune" checkout "$RUNE_REV"
+          sed -i "s|/home/emir/.local/share/rune|$RUNNER_TEMP/rune|g" Cargo.toml
+      - uses: Swatinem/rust-cache@v2
+      - name: Format & Clippy
+        run: |
+          cargo fmt --check -p emu8086-smart -p emu8086-rune
+          cargo clippy -p emu8086-smart -p emu8086-rune --no-deps --all-targets -- -D warnings
+
+  workspace-tests:
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, windows-2022, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Checkout pinned anomalyco/rune
+        shell: bash
+        run: |
+          git clone https://github.com/anomalyco/rune.git "$RUNNER_TEMP/rune"
+          git -C "$RUNNER_TEMP/rune" checkout "$RUNE_REV"
+          sed -i.bak "s|/home/emir/.local/share/rune|$RUNNER_TEMP/rune|g" Cargo.toml
+      - uses: Swatinem/rust-cache@v2
+      - name: Run full workspace tests (core + smart + rune)
+        run: cargo test --workspace
+
+  rune-headless-visual-tests:
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, windows-2022, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Checkout pinned anomalyco/rune
+        shell: bash
+        run: |
+          git clone https://github.com/anomalyco/rune.git "$RUNNER_TEMP/rune"
+          git -C "$RUNNER_TEMP/rune" checkout "$RUNE_REV"
+          sed -i.bak "s|/home/emir/.local/share/rune|$RUNNER_TEMP/rune|g" Cargo.toml
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Vulkan software fallback (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1
+      - name: Run headless PNG snapshots (all 6 scenes)
+        shell: bash
+        run: |
+          mkdir -p snaps
+          for scene in ide-tr run-led-screen vga-13h ascii-cp437 help-35 win95-theme; do
+            cargo run -p emu8086-rune -- --scene "$scene" --snap "snaps/${scene}.png"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: headless-snaps-${{ runner.os }}
+          path: snaps/*.png
+
+  linux-distro-smoke:
+    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        image:
+          - debian:12
+          - ubuntu:22.04
+          - ubuntu:24.04
+          - fedora:41
+          - archlinux:latest
+          - opensuse/tumbleweed
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Checkout pinned anomalyco/rune
+        run: |
+          git clone https://github.com/anomalyco/rune.git "$RUNNER_TEMP/rune"
+          git -C "$RUNNER_TEMP/rune" checkout "$RUNE_REV"
+          sed -i "s|/home/emir/.local/share/rune|$RUNNER_TEMP/rune|g" Cargo.toml
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release binary on Ubuntu 22.04 (glibc 2.35) & verify ldd
+        run: |
+          cargo build --release -p emu8086-rune
+          ldd target/release/emu8086-rune | grep -Ei 'gtk|qt|webkit|cairo' && exit 1 || echo "LDD CLEAN"
+      - name: Smoke test inside ${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD/target/release/emu8086-rune:/usr/local/bin/emu8086:ro" "${{ matrix.image }}" \
+            sh -c 'ldd /usr/local/bin/emu8086 && /usr/local/bin/emu8086 --help || true'

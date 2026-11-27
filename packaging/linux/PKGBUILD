@@ -1,0 +1,22 @@
+pkgname=emu8086-rune
+pkgver=4.8.0
+pkgrel=1
+pkgdesc="Native GPU-rendered 8086 Assembler, Emulator & Smart IDE (Rune UI)"
+arch=('x86_64')
+url="https://github.com/1jehuang/emu8086-replica"
+license=('MIT')
+depends=('vulkan-icd-loader')
+optdepends=('vulkan-swrast: software Vulkan fallback (lavapipe)')
+makedepends=('cargo' 'git')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+  cargo build --release --locked -p emu8086-rune
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+  install -Dm755 "target/release/emu8086-rune" "$pkgdir/usr/bin/emu8086"
+}

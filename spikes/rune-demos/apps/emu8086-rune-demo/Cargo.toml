@@ -1,0 +1,11 @@
+[package]
+name = "emu8086-rune-demo"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+emu8086_core = { workspace = true }
+emu8086-smart = { path = "../../crates/emu8086-smart" }
+rune = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

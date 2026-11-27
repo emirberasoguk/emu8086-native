@@ -1,0 +1,17 @@
+[package]
+name = "emu8086-rune"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native GPU-rendered 8086 Assembler, Emulator & Smart IDE powered by anomalyco/rune"
+
+[[bin]]
+name = "emu8086-rune"
+path = "src/main.rs"
+
+[dependencies]
+emu8086_core = { workspace = true }
+emu8086-smart = { workspace = true }
+rune = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
