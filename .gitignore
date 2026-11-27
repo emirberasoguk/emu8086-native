@@ -3,6 +3,8 @@ node_modules/
 dist/
 tsconfig.tsbuildinfo
 src-tauri/target/
+target/
+spikes/rune-demos/target/
 
 # Python caches
 __pycache__/

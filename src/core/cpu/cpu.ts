@@ -136,6 +136,7 @@ export class Cpu8086 {
   private lastLoadedProgram: AssemblerResult | null = null;
   private undoHistory: UndoFrame[] = [];
   private activeUndo: UndoFrame | null = null;
+  private inhibitIrqOnce = false;
 
   constructor(portBus?: PortBus) {
     this.portBus = portBus ?? new PortBus();
@@ -167,6 +168,7 @@ export class Cpu8086 {
     this.dosLineBuffer = [];
     this.undoHistory = [];
     this.activeUndo = null;
+    this.inhibitIrqOnce = false;
   }
 
   loadProgram(result: AssemblerResult): void {
@@ -984,9 +986,6 @@ export class Cpu8086 {
       return { executed: null, status: this.status, changedRegs: [], error: this.errorMessage };
     }
 
-    // Check hardware IRQ before fetching next instruction
-    this.pollHardwareInterrupts();
-
     const startRegs: RegisterState = { ...this.regs };
     this.prevRegs = { ...this.regs };
     const undoFrame: UndoFrame = {
@@ -1005,12 +1004,19 @@ export class Cpu8086 {
       portDelta: new Map(),
     };
 
+    this.activeUndo = undoFrame;
+    this.status = 'running';
+
+    // Check hardware IRQ before fetching next instruction (inside undoFrame so stepBack restores IRQ pushes)
+    if (this.inhibitIrqOnce) {
+      this.inhibitIrqOnce = false;
+    } else {
+      this.pollHardwareInterrupts();
+    }
+
     const startCs = this.regs.cs;
     const startIp = this.regs.ip;
     const decoded = disassembleOne(this.ram, startCs, startIp);
-
-    this.activeUndo = undoFrame;
-    this.status = 'running';
 
     let outcome: 'continue' | 'halt' | 'waiting_key' = 'continue';
     try {
@@ -1335,7 +1341,10 @@ export class Cpu8086 {
       case 0x0e: this.push16(this.regs.cs); return 'continue';
       case 0x0f: this.regs.cs = this.pop16(); return 'continue';
       case 0x16: this.push16(this.regs.ss); return 'continue';
-      case 0x17: this.regs.ss = this.pop16(); return 'continue';
+      case 0x17:
+        this.regs.ss = this.pop16();
+        this.inhibitIrqOnce = true;
+        return 'continue';
       case 0x1e: this.push16(this.regs.ds); return 'continue';
       case 0x1f: this.regs.ds = this.pop16(); return 'continue';
 
@@ -1595,7 +1604,9 @@ export class Cpu8086 {
       }
       case 0x8e: {
         const m = this.decodeModRmAddr(segOverride);
-        this.setSreg(m.reg & 3, this.readRm16(m));
+        const sreg = m.reg & 3;
+        this.setSreg(sreg, this.readRm16(m));
+        if (sreg === 2) this.inhibitIrqOnce = true;
         return 'continue';
       }
       case 0x8f: { // POP r/m16

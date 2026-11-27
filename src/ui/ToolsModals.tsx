@@ -17,6 +17,7 @@ import {
 import { ASM_TEMPLATES, type AsmTemplate } from '../data/templates';
 import { ASM_EXAMPLES, type AsmExample } from '../data/examples';
 import { INSTRUCTION_DOCS, INTERRUPT_DOCS, VIRTUAL_DEVICE_PORTS } from '../data/reference';
+import helpIndex from '../data/help_index.json';
 import { cp437ToChar } from '../core/palettes';
 import { FLAG_MASKS, hex2, hex4 } from '../core/types';
 import type { RustHealthStatus } from './rustBackend';
@@ -772,10 +773,34 @@ export const OptionsModal: React.FC<{
 // 7. Reference & Help Modal
 // ============================================================================
 
-export const ReferenceModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const [tab, setTab] = useState<'inst' | 'int' | 'dev' | 'keys'>('inst');
+export const ReferenceModal: React.FC<{
+  onClose: () => void;
+  onLoadCode?: (code: string, name?: string) => void;
+}> = ({ onClose, onLoadCode }) => {
+  const [tab, setTab] = useState<'docs' | 'inst' | 'int' | 'dev' | 'keys'>('docs');
   const [query, setQuery] = useState('');
+  const [docCategory, setDocCategory] = useState<string>('all');
+  const [selectedDocId, setSelectedDocId] = useState<string>(
+    helpIndex.documents[0]?.id ?? '',
+  );
   const q = query.trim().toLowerCase();
+
+  const filteredDocs = useMemo(() => {
+    return helpIndex.documents.filter((d) => {
+      if (docCategory !== 'all' && d.category !== docCategory) return false;
+      if (!q) return true;
+      return (
+        d.title_en.toLowerCase().includes(q) ||
+        d.title_tr.toLowerCase().includes(q) ||
+        d.summary_en.toLowerCase().includes(q) ||
+        d.summary_tr.toLowerCase().includes(q) ||
+        d.category.toLowerCase().includes(q)
+      );
+    });
+  }, [docCategory, q]);
+
+  const activeDoc =
+    filteredDocs.find((d) => d.id === selectedDocId) ?? filteredDocs[0] ?? null;
 
   return (
     <ModalShell
@@ -788,6 +813,7 @@ export const ReferenceModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
         <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-1">
             {([
+              { id: 'docs', label: `Help Docs (${helpIndex.total_documents})` },
               { id: 'inst', label: 'Instructions' },
               { id: 'int', label: 'BIOS / DOS Interrupts' },
               { id: 'dev', label: 'Virtual Devices' },
@@ -824,6 +850,102 @@ export const ReferenceModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
         </div>
 
         <div className="win32-sunken flex-1 overflow-auto p-2" style={{ backgroundColor: 'var(--bg-surface)' }}>
+          {tab === 'docs' && (
+            <div className="flex flex-col gap-2 h-full min-h-[340px]">
+              <div className="flex flex-wrap items-center gap-1 shrink-0">
+                {['all', ...Object.keys(helpIndex.categories)].map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setDocCategory(cat)}
+                    className={`win32-btn px-2 py-0.5 text-[10px] ${
+                      docCategory === cat ? 'win32-btn-active font-bold' : ''
+                    }`}
+                  >
+                    {cat === 'all'
+                      ? `All (${helpIndex.total_documents})`
+                      : `${cat} (${helpIndex.categories[cat as keyof typeof helpIndex.categories]})`}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-12 gap-2 flex-1 min-h-0">
+                <div className="col-span-5 win32-sunken overflow-auto p-1 space-y-0.5">
+                  {filteredDocs.map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setSelectedDocId(d.id)}
+                      className={`w-full text-left px-1.5 py-1 text-[11px] border-b border-black/5 ${
+                        activeDoc?.id === d.id ? 'font-bold' : ''
+                      }`}
+                      style={{
+                        backgroundColor:
+                          activeDoc?.id === d.id ? 'var(--accent)' : 'transparent',
+                        color: activeDoc?.id === d.id ? '#fff' : 'var(--text-main)',
+                      }}
+                    >
+                      <div className="truncate">{d.title_en}</div>
+                      <div className="text-[10px] opacity-75 truncate">{d.title_tr}</div>
+                    </button>
+                  ))}
+                  {filteredDocs.length === 0 && (
+                    <div className="p-2 text-[11px] opacity-60">No matching docs.</div>
+                  )}
+                </div>
+                <div className="col-span-7 win32-sunken overflow-auto p-2 space-y-2 text-[11px]">
+                  {activeDoc ? (
+                    <>
+                      <div>
+                        <div className="font-bold text-[12px]" style={{ color: 'var(--accent)' }}>
+                          {activeDoc.title_en}
+                        </div>
+                        <div className="text-[10px] font-semibold opacity-80">
+                          {activeDoc.title_tr}
+                        </div>
+                        <p className="mt-1 leading-snug">{activeDoc.summary_en}</p>
+                        <p className="mt-0.5 leading-snug opacity-80">{activeDoc.summary_tr}</p>
+                      </div>
+                      {activeDoc.snippets.length > 0 && (
+                        <div className="space-y-1.5 pt-1 border-t border-black/10">
+                          <div className="font-bold text-[10px] uppercase opacity-75">
+                            Runnable Snippets ({activeDoc.snippets.length})
+                          </div>
+                          {activeDoc.snippets.map((snip, idx) => (
+                            <div key={idx} className="win32-sunken p-1.5 bg-black/5">
+                              <div className="flex items-center justify-between mb-1">
+                                <span className="font-mono text-[10px] opacity-70">
+                                  {snip.title || `Snippet #${idx + 1}`}
+                                </span>
+                                {onLoadCode && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onLoadCode(snip.code, `${activeDoc.id}.asm`);
+                                      onClose();
+                                    }}
+                                    className="win32-btn px-2 py-0.5 text-[10px] flex items-center gap-1 font-bold"
+                                  >
+                                    <Play className="w-2.5 h-2.5" />
+                                    Try in Editor / Düzenleyicide Dene
+                                  </button>
+                                )}
+                              </div>
+                              <pre className="font-mono text-[10px] whitespace-pre-wrap overflow-x-auto max-h-40">
+                                {snip.code}
+                              </pre>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="opacity-60">Select a document to view details.</div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {tab === 'inst' && (
             <div className="space-y-1 font-mono text-[11px]">
               {INSTRUCTION_DOCS.filter(
