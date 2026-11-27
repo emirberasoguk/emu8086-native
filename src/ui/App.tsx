@@ -239,7 +239,23 @@ export const App: React.FC = () => {
     return res;
   }, [code, runRustAssembleCheck]);
 
-  // Compile + Load into CPU + Open Emulator (F5)
+  function detectSmartDevices(source: string): VirtualDeviceId[] {
+  const found = new Set<VirtualDeviceId>();
+  for (const rawLine of source.split(/\r?\n/)) {
+    const line = rawLine.split(';')[0]?.trim().toUpperCase();
+    if (!line) continue;
+    if (/\bOUT\s+199\b/.test(line)) found.add('led_display');
+    if (/\bOUT\s+4\b/.test(line)) found.add('traffic_lights');
+    if (/\bOUT\s+7\b/.test(line)) found.add('stepper_motor');
+    if (/\bOUT\s+(9|10|11)\b/.test(line)) found.add('robot');
+    if (/\b(IN\s+125|OUT\s+127)\b/.test(line)) found.add('thermometer');
+    if (/\bOUT\s+130\b/.test(line)) found.add('printer');
+    if (/\b(IN\s+110|OUT\s+112)\b/.test(line)) found.add('simple');
+  }
+  return Array.from(found);
+}
+
+// Compile + Load into CPU + Open Emulator (F5)
   const handleEmulate = useCallback(
     (overrideCode?: string, overrideName?: string) => {
       const src = overrideCode ?? code;
@@ -262,6 +278,9 @@ export const App: React.FC = () => {
       cpu.reset();
       deviceManager.reset(true);
       for (const devId of res.startDevices) {
+        deviceManager.activate(devId);
+      }
+      for (const devId of detectSmartDevices(src)) {
         deviceManager.activate(devId);
       }
       cpu.loadProgram(res);
@@ -1458,7 +1477,14 @@ export const App: React.FC = () => {
         />
       )}
       {activeModal === 'reference' && (
-        <ReferenceModal onClose={() => setActiveModal(null)} />
+        <ReferenceModal
+          onClose={() => setActiveModal(null)}
+          onLoadCode={(snippet, name) => {
+            setCode(snippet);
+            if (name) setFileName(name);
+            handleEmulate(snippet, name);
+          }}
+        />
       )}
       {activeModal === 'flag_analyzer' && (
         <FlagAnalyzerModal flags={cpu.regs.flags} onClose={() => setActiveModal(null)} />

@@ -282,6 +282,33 @@ pub struct StepResult {
     pub changed_regs: Vec<String>,
     pub error: Option<String>,
     pub stop_condition_matched: Option<String>,
+    pub watchpoint_hit: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveAddrPreview {
+    pub seg: u16,
+    pub off: u16,
+    pub phys: usize,
+    pub byte_val: u8,
+    pub word_val: u16,
+    pub expr: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StackTag {
+    Push,
+    CallReturn,
+    IntReturn,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StackAnnotation {
+    pub sp: u16,
+    pub tag: StackTag,
+    pub label: String,
 }
 
 #[inline]

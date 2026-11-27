@@ -193,7 +193,7 @@ export function disassembleOne(ram: Uint8Array, seg: number, off: number): Decod
   };
 
   // Standard ALU 00..3F
-  if ((op & 0xc4) === 0x00 && (op & 7) < 6) {
+  if ((op & 0xc0) === 0x00 && (op & 7) < 6) {
     const aluOp = ALU_OPS[(op >> 3) & 7];
     const mode = op & 7;
     mnemonic = aluOp;
