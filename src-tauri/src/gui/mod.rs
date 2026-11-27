@@ -13,7 +13,7 @@ pub mod win95_theme;
 
 use crate::assembler::assemble;
 use crate::cpu::Cpu8086;
-use crate::devices::{parse_start_directives, DeviceManager};
+use crate::devices::{parse_start_directives, DeviceManager, VirtualDeviceId};
 use crate::gui::aux_windows::AuxWindows;
 use crate::gui::device_windows::DeviceWindows;
 use crate::gui::frm_emulation::EmulationWindow;
@@ -186,6 +186,18 @@ impl NativeGuiApp {
             self.last_asm = Some(res);
             if open_emulator {
                 self.emu_win.win.present();
+                // Smart context-aware auto-windows from source
+                let ctx = detect_context_windows(&src);
+                for dev in ctx.devices {
+                    self.devices.activate(dev, &mut self.cpu.port_bus);
+                    self.dev_wins.open_device(dev);
+                }
+                if ctx.open_screen {
+                    self.screen_win.win.present();
+                }
+                if ctx.open_stack {
+                    self.aux.stack_win.present();
+                }
             }
         } else {
             set_label_text(self.main_win.status_lbl, "Compilation failed (see output)");
@@ -196,9 +208,22 @@ impl NativeGuiApp {
         self.refresh_all();
     }
 
+    pub unsafe fn auto_open_port_devices(&mut self) {
+        let ports = self.cpu.last_step_ports.clone();
+        for port in ports {
+            if let Some(dev) = device_for_port(port) {
+                if !self.dev_wins.is_device_visible(dev) {
+                    self.devices.activate(dev, &mut self.cpu.port_bus);
+                    self.dev_wins.open_device(dev);
+                }
+            }
+        }
+    }
+
     pub unsafe fn step_once_and_tick(&mut self) {
         let res = self.cpu.step();
         self.devices.tick_all_once(&mut self.cpu.port_bus);
+        self.auto_open_port_devices();
         if res.status == CpuStatus::WaitingKey {
             self.screen_win.win.present();
         }
@@ -266,6 +291,7 @@ unsafe extern "C" fn on_run_tick(_data: gpointer) -> gboolean {
         };
         let res = app.cpu.run_batch_with_condition(batch, cond_opt.as_deref());
         app.devices.tick_all_once(&mut app.cpu.port_bus);
+        app.auto_open_port_devices();
         if res.status == CpuStatus::WaitingKey {
             app.screen_win.win.present();
         }
@@ -409,5 +435,147 @@ msg db 'Pure Rust Native Win95 emu8086 v4.08 - Screen OK!$'
             }
         }
         Ok(saved)
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ContextWindows {
+    pub devices: Vec<VirtualDeviceId>,
+    pub open_screen: bool,
+    pub open_stack: bool,
+}
+
+pub fn device_for_port(port: u16) -> Option<VirtualDeviceId> {
+    match port {
+        199 => Some(VirtualDeviceId::LedDisplay),
+        4 => Some(VirtualDeviceId::TrafficLights),
+        7 => Some(VirtualDeviceId::StepperMotor),
+        9 | 10 | 11 => Some(VirtualDeviceId::Robot),
+        125 | 127 => Some(VirtualDeviceId::Thermometer),
+        130 => Some(VirtualDeviceId::Printer),
+        110 | 112 => Some(VirtualDeviceId::Simple),
+        _ => None,
+    }
+}
+
+fn push_unique_dev(devs: &mut Vec<VirtualDeviceId>, dev: VirtualDeviceId) {
+    if !devs.contains(&dev) {
+        devs.push(dev);
+    }
+}
+
+fn parse_port_token(tok: &str) -> Option<u16> {
+    let t = tok.trim();
+    if let Some(hex) = t.strip_prefix("0X") {
+        u16::from_str_radix(hex, 16).ok()
+    } else if let Some(hex) = t.strip_suffix('H') {
+        u16::from_str_radix(hex, 16).ok()
+    } else {
+        t.parse::<u16>().ok()
+    }
+}
+
+pub fn detect_context_windows(src: &str) -> ContextWindows {
+    let mut ctx = ContextWindows::default();
+
+    for raw_line in src.lines() {
+        let code = raw_line.split(';').next().unwrap_or("").trim();
+        if code.is_empty() {
+            continue;
+        }
+        let upper = code.to_ascii_uppercase();
+        let tokens: Vec<&str> = upper
+            .split(|c: char| c.is_ascii_whitespace() || c == ',' || c == ':')
+            .filter(|s| !s.is_empty())
+            .collect();
+        if tokens.is_empty() {
+            continue;
+        }
+
+        if upper.contains("B800") {
+            ctx.open_screen = true;
+        }
+
+        for (i, &tok) in tokens.iter().enumerate() {
+            match tok {
+                "OUT" => {
+                    if let Some(&port_tok) = tokens.get(i + 1) {
+                        if let Some(port) = parse_port_token(port_tok) {
+                            if let Some(dev) = device_for_port(port) {
+                                push_unique_dev(&mut ctx.devices, dev);
+                            }
+                        }
+                    }
+                }
+                "IN" => {
+                    // `IN AL, 125` or `IN 125`
+                    for offset in [1usize, 2usize] {
+                        if let Some(&port_tok) = tokens.get(i + offset) {
+                            if let Some(port) = parse_port_token(port_tok) {
+                                if let Some(dev) = device_for_port(port) {
+                                    push_unique_dev(&mut ctx.devices, dev);
+                                }
+                            }
+                        }
+                    }
+                }
+                "INT" => {
+                    if let Some(&vec_tok) = tokens.get(i + 1) {
+                        if vec_tok == "10H" || vec_tok == "10" || vec_tok == "21H" || vec_tok == "21"
+                        {
+                            ctx.open_screen = true;
+                        }
+                    }
+                }
+                "PUSH" | "CALL" => {
+                    ctx.open_stack = true;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    ctx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gui::frm_main::tokenize_8086_for_highlight;
+
+    #[test]
+    fn test_syntax_tokenizer_tags() {
+        let src = "mov ax, 1234h ; comment\nmsg db 'hi'\n";
+        let spans = tokenize_8086_for_highlight(src);
+        assert!(spans.iter().any(|&(_, _, t)| t == "inst"));
+        assert!(spans.iter().any(|&(_, _, t)| t == "reg"));
+        assert!(spans.iter().any(|&(_, _, t)| t == "num"));
+        assert!(spans.iter().any(|&(_, _, t)| t == "comment"));
+        assert!(spans.iter().any(|&(_, _, t)| t == "str"));
+    }
+
+    #[test]
+    fn test_detect_context_windows_ignores_comments() {
+        let src = "; out 199, ax\nmov ax, 1\nout 4, ax\nin al, 125\nint 21h\npush ax\n";
+        let ctx = detect_context_windows(src);
+        assert!(!ctx.devices.contains(&VirtualDeviceId::LedDisplay));
+        assert!(ctx.devices.contains(&VirtualDeviceId::TrafficLights));
+        assert!(ctx.devices.contains(&VirtualDeviceId::Thermometer));
+        assert!(ctx.open_screen);
+        assert!(ctx.open_stack);
+    }
+
+    #[test]
+    fn test_device_for_port_mapping() {
+        assert_eq!(device_for_port(199), Some(VirtualDeviceId::LedDisplay));
+        assert_eq!(device_for_port(4), Some(VirtualDeviceId::TrafficLights));
+        assert_eq!(device_for_port(7), Some(VirtualDeviceId::StepperMotor));
+        assert_eq!(device_for_port(9), Some(VirtualDeviceId::Robot));
+        assert_eq!(device_for_port(125), Some(VirtualDeviceId::Thermometer));
+        assert_eq!(device_for_port(127), Some(VirtualDeviceId::Thermometer));
+        assert_eq!(device_for_port(130), Some(VirtualDeviceId::Printer));
+        assert_eq!(device_for_port(110), Some(VirtualDeviceId::Simple));
+        assert_eq!(device_for_port(112), Some(VirtualDeviceId::Simple));
+        assert_eq!(device_for_port(999), None);
     }
 }

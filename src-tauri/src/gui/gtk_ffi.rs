@@ -14,6 +14,7 @@ pub type GtkToggleButton = c_void;
 pub type GtkEntry = c_void;
 pub type GtkTextView = c_void;
 pub type GtkTextBuffer = c_void;
+pub type GtkTextTag = c_void;
 pub type GtkMenuBar = c_void;
 pub type GtkMenu = c_void;
 pub type GtkMenuItem = c_void;
@@ -269,6 +270,28 @@ extern "C" {
         end: *const GtkTextIter,
         include_hidden: gboolean,
     ) -> *mut c_char;
+    pub fn gtk_text_buffer_create_tag(
+        buf: *mut GtkTextBuffer,
+        tag_name: *const c_char,
+        first_property_name: *const c_char,
+        ...
+    ) -> *mut GtkTextTag;
+    pub fn gtk_text_buffer_remove_all_tags(
+        buf: *mut GtkTextBuffer,
+        start: *const GtkTextIter,
+        end: *const GtkTextIter,
+    );
+    pub fn gtk_text_buffer_apply_tag_by_name(
+        buf: *mut GtkTextBuffer,
+        name: *const c_char,
+        start: *const GtkTextIter,
+        end: *const GtkTextIter,
+    );
+    pub fn gtk_text_buffer_get_iter_at_offset(
+        buf: *mut GtkTextBuffer,
+        iter: *mut GtkTextIter,
+        char_offset: c_int,
+    );
 
     pub fn gtk_menu_bar_new() -> *mut GtkWidget;
     pub fn gtk_menu_new() -> *mut GtkWidget;

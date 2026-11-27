@@ -118,7 +118,18 @@ impl MainWindow {
         let editor_tv = gtk_text_view_new();
         gtk_text_view_set_monospace(editor_tv, GTRUE);
         gtk_text_view_set_editable(editor_tv, GTRUE);
+        let editor_buf = gtk_text_view_get_buffer(editor_tv);
+        init_syntax_tags(editor_buf);
         set_text_view_text(editor_tv, DEFAULT_SOURCE);
+        apply_syntax_highlighting(editor_buf);
+        connect_signal(
+            editor_buf,
+            "changed",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkTextBuffer, gpointer), GCallback>(
+                on_editor_buffer_changed,
+            ),
+            std::ptr::null_mut(),
+        );
         gtk_container_add(sw_ed, editor_tv);
         gtk_box_pack_start(win.content_box, sw_ed, GTRUE, GTRUE, 2);
 
@@ -410,5 +421,172 @@ unsafe fn handle_main_cmd(cmd: usize) {
         20 => app.screen_win.win.present(),
         99 => gtk_main_quit(),
         _ => {}
+    });
+}
+
+const REGISTERS_8086: &[&str] = &[
+    "AX", "BX", "CX", "DX", "AL", "AH", "BL", "BH", "CL", "CH", "DL", "DH",
+    "SI", "DI", "BP", "SP", "IP", "CS", "DS", "ES", "SS", "FLAGS",
+];
+
+const INSTRUCTIONS_8086: &[&str] = &[
+    "MOV", "XCHG", "PUSH", "POP", "PUSHF", "POPF", "PUSHA", "POPA", "LEA", "LDS", "LES",
+    "IN", "OUT", "XLAT", "LAHF", "SAHF",
+    "ADD", "ADC", "SUB", "SBB", "INC", "DEC", "NEG", "CMP", "MUL", "IMUL", "DIV", "IDIV",
+    "CBW", "CWD", "DAA", "DAS", "AAA", "AAS", "AAM", "AAD",
+    "AND", "OR", "XOR", "NOT", "TEST", "SHL", "SAL", "SHR", "SAR", "ROL", "ROR", "RCL", "RCR",
+    "JMP", "CALL", "RET", "RETF", "IRET", "INT", "INTO", "HLT", "NOP", "WAIT", "LOCK",
+    "JE", "JZ", "JNE", "JNZ", "JL", "JNGE", "JLE", "JNG", "JG", "JNLE", "JGE", "JNL",
+    "JB", "JNAE", "JC", "JBE", "JNA", "JA", "JNBE", "JAE", "JNB", "JNC",
+    "JS", "JNS", "JO", "JNO", "JP", "JPE", "JNP", "JPO", "JCXZ",
+    "LOOP", "LOOPE", "LOOPZ", "LOOPNE", "LOOPNZ",
+    "REP", "REPE", "REPZ", "REPNE", "REPNZ",
+    "MOVSB", "MOVSW", "CMPSB", "CMPSW", "SCASB", "SCASW", "LODSB", "LODSW", "STOSB", "STOSW",
+    "CLC", "STC", "CMC", "CLD", "STD", "CLI", "STI",
+    "ORG", "DB", "DW", "DD", "DUP", "EQU", "PROC", "ENDP", "MACRO", "ENDM",
+    "SEGMENT", "ENDS", "END", "OFFSET", "BYTE", "WORD", "PTR", "NAME", "INCLUDE",
+];
+
+pub fn tokenize_8086_for_highlight(src: &str) -> Vec<(usize, usize, &'static str)> {
+    let chars: Vec<char> = src.chars().collect();
+    let n = chars.len();
+    let mut out = Vec::new();
+    let mut i = 0;
+
+    while i < n {
+        let ch = chars[i];
+
+        // Comment: ';' to end of line
+        if ch == ';' {
+            let start = i;
+            while i < n && chars[i] != '\n' {
+                i += 1;
+            }
+            out.push((start, i, "comment"));
+            continue;
+        }
+
+        // String literal: '...' or "..."
+        if ch == '\'' || ch == '"' {
+            let quote = ch;
+            let start = i;
+            i += 1;
+            while i < n && chars[i] != quote && chars[i] != '\n' {
+                i += 1;
+            }
+            if i < n && chars[i] == quote {
+                i += 1;
+            }
+            out.push((start, i, "str"));
+            continue;
+        }
+
+        // Number / hex literal
+        if ch.is_ascii_digit() {
+            let start = i;
+            while i < n && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            out.push((start, i, "num"));
+            continue;
+        }
+
+        // Identifier: instruction, directive, or register
+        if ch.is_ascii_alphabetic() || ch == '_' {
+            let start = i;
+            while i < n && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().map(|c| c.to_ascii_uppercase()).collect();
+            if REGISTERS_8086.contains(&word.as_str()) {
+                out.push((start, i, "reg"));
+            } else if INSTRUCTIONS_8086.contains(&word.as_str()) {
+                out.push((start, i, "inst"));
+            }
+            continue;
+        }
+
+        i += 1;
+    }
+
+    out
+}
+
+unsafe fn init_syntax_tags(buf: *mut GtkTextBuffer) {
+    let fg = cstr("foreground");
+    for (name, color) in [
+        ("inst", "#0000CC"),
+        ("reg", "#880000"),
+        ("num", "#007755"),
+        ("str", "#AA5500"),
+        ("comment", "#666666"),
+    ] {
+        let cname = cstr(name);
+        let ccol = cstr(color);
+        gtk_text_buffer_create_tag(
+            buf,
+            cname.as_ptr(),
+            fg.as_ptr(),
+            ccol.as_ptr(),
+            std::ptr::null::<libc::c_char>(),
+        );
+    }
+}
+
+unsafe fn apply_syntax_highlighting(buf: *mut GtkTextBuffer) {
+    let mut start = GtkTextIter::default();
+    let mut end = GtkTextIter::default();
+    gtk_text_buffer_get_start_iter(buf, &mut start);
+    gtk_text_buffer_get_end_iter(buf, &mut end);
+    gtk_text_buffer_remove_all_tags(buf, &start, &end);
+
+    let p = gtk_text_buffer_get_text(buf, &start, &end, GFALSE);
+    if p.is_null() {
+        return;
+    }
+    let src = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+    g_free(p as gpointer);
+
+    let spans = tokenize_8086_for_highlight(&src);
+    let mut s_iter = GtkTextIter::default();
+    let mut e_iter = GtkTextIter::default();
+    for (s, e, tag) in spans {
+        gtk_text_buffer_get_iter_at_offset(buf, &mut s_iter, s as libc::c_int);
+        gtk_text_buffer_get_iter_at_offset(buf, &mut e_iter, e as libc::c_int);
+        let ctag = cstr(tag);
+        gtk_text_buffer_apply_tag_by_name(buf, ctag.as_ptr(), &s_iter, &e_iter);
+    }
+}
+
+unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gpointer) {
+    apply_syntax_highlighting(buf);
+
+    with_app_mut(|app| {
+        let src = get_text_view_text(app.main_win.editor_tv);
+        let res = crate::assembler::assemble(&src);
+        if res.ok {
+            set_label_text(
+                app.main_win.status_lbl,
+                &format!("Live Check: OK ({} bytes) | Ready", res.binary.len()),
+            );
+        } else if let Some(first) = res.errors.first() {
+            set_label_text(
+                app.main_win.status_lbl,
+                &format!(
+                    "Live Diagnostic [{} err]: Line {}: {}",
+                    res.errors.len(),
+                    first.line,
+                    first.message
+                ),
+            );
+            let mut diag = String::new();
+            for err in &res.errors {
+                diag.push_str(&format!(
+                    "Line {}: [{}] {}\n",
+                    err.line, err.severity, err.message
+                ));
+            }
+            set_text_view_text(app.main_win.output_tv, &diag);
+        }
     });
 }
