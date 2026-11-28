@@ -71,11 +71,16 @@ impl EmulationWindow {
         let (btn_step, _) = emu_icon_button("Step", 1);
         let (btn_run, btn_run_lbl) = emu_icon_button("Run", 2);
         let (btn_reset, _) = emu_icon_button("Reset", 3);
+        gtk_widget_set_tooltip_text(btn_back, cstr("Step backward one instruction").as_ptr());
+        gtk_widget_set_tooltip_text(btn_step, cstr("Execute one instruction (single step)").as_ptr());
+        gtk_widget_set_tooltip_text(btn_run, cstr("Run program continuously (or Stop if running)").as_ptr());
+        gtk_widget_set_tooltip_text(btn_reset, cstr("Reload program and reset CPU to start").as_ptr());
         let delay_lbl = new_label("Delay: 0ms");
         let delay_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.0, 500.0, 10.0);
         gtk_range_set_value(delay_scale, 0.0);
         gtk_scale_set_draw_value(delay_scale, GFALSE);
         gtk_widget_set_size_request(delay_scale, 110, 20);
+        gtk_widget_set_tooltip_text(delay_scale, cstr("Delay between steps during Run (0ms = full speed)").as_ptr());
 
         for b in [btn_back, btn_step, btn_run, btn_reset] {
             gtk_box_pack_start(tb, b, GFALSE, GFALSE, 2);
@@ -239,6 +244,8 @@ impl EmulationWindow {
         set_entry_text(disasm_addr_entry, "0700:0100");
         let btn_dis_go = new_button("Jump");
         let btn_dis_ip = new_button("CS:IP");
+        gtk_widget_set_tooltip_text(btn_dis_go, cstr("Jump disassembly view to entered SEG:OFF").as_ptr());
+        gtk_widget_set_tooltip_text(btn_dis_ip, cstr("Jump disassembly view to current CS:IP").as_ptr());
         gtk_box_pack_start(d_top, new_label("Addr:"), GFALSE, GFALSE, 2);
         gtk_box_pack_start(d_top, disasm_addr_entry, GFALSE, GFALSE, 2);
         gtk_box_pack_start(d_top, btn_dis_go, GFALSE, GFALSE, 2);
@@ -294,15 +301,16 @@ impl EmulationWindow {
         add_class(aux_bar, "win95-toolbar");
         gtk_box_pack_start(aux_bar, new_label("Quick View:"), GFALSE, GFALSE, 3);
         let aux_items = [
-            ("Screen", 6usize, 10usize),
-            ("Flags", 4, 11),
-            ("Stack", 2, 12),
-            ("Vars", 1, 13),
-            ("Memory", 7, 14),
-            ("Source", 3, 15),
+            ("Screen", 6usize, 10usize, "Open 80x25 VGA/BIOS text screen"),
+            ("Flags", 4, 11, "View and toggle CPU flags"),
+            ("Stack", 2, 12, "Inspect SS:SP stack words"),
+            ("Vars", 1, 13, "Inspect and edit program variables"),
+            ("Memory", 7, 14, "Open full 1MB RAM viewer & Poke Byte editor"),
+            ("Source", 3, 15, "View original source with active line & breakpoints"),
         ];
-        for (lbl, id, icon_id) in aux_items {
+        for (lbl, id, icon_id, tip) in aux_items {
             let (b, _) = emu_icon_button(lbl, icon_id);
+            gtk_widget_set_tooltip_text(b, cstr(tip).as_ptr());
             gtk_box_pack_start(aux_bar, b, GFALSE, GFALSE, 1);
             connect_signal(
                 b,
@@ -922,6 +930,7 @@ unsafe extern "C" fn on_disasm_click(
                 app.cpu.breakpoints.insert(p);
             }
             gtk_widget_queue_draw(app.emu_win.disasm_canvas);
+            gtk_widget_queue_draw(app.aux.orig_canvas);
         }
     });
     GTRUE

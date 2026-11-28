@@ -47,7 +47,8 @@ pub struct AuxWindows {
     pub fpu_tv: *mut GtkWidget,
 
     pub stack_win: Win95Window,
-    pub stack_tv: *mut GtkWidget,
+    pub stack_canvas: *mut GtkWidget,
+    pub stack_status_lbl: *mut GtkWidget,
 
     pub vars_win: Win95Window,
     pub vars_tv: *mut GtkWidget,
@@ -72,7 +73,7 @@ pub struct AuxWindows {
     pub ext_reg_name: String,
 
     pub orig_win: Win95Window,
-    pub orig_tv: *mut GtkWidget,
+    pub orig_canvas: *mut GtkWidget,
 
     pub sym_win: Win95Window,
     pub sym_tv: *mut GtkWidget,
@@ -181,10 +182,27 @@ impl AuxWindows {
         let (fpu_sw, fpu_tv) = make_scrolled_tv(false);
         gtk_box_pack_start(fpu_win.content_box, fpu_sw, GTRUE, GTRUE, 4);
 
-        // 5. frmStack
-        let stack_win = Win95Window::new("stack", "stack", 300, 360, false, Some(on_state_change));
-        let (st_sw, stack_tv) = make_scrolled_tv(false);
-        gtk_box_pack_start(stack_win.content_box, st_sw, GTRUE, GTRUE, 4);
+        // 5. frmStack (Win95 themed table with highlighted SS:SP and BP rows)
+        let stack_win = Win95Window::new("stack", "stack", 350, 380, false, Some(on_state_change));
+        let st_frame = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        add_class(st_frame, "win95-sunken");
+        let stack_canvas = gtk_drawing_area_new();
+        gtk_widget_set_size_request(stack_canvas, 330, 316);
+        gtk_box_pack_start(st_frame, stack_canvas, GTRUE, GTRUE, 0);
+        gtk_box_pack_start(stack_win.content_box, st_frame, GTRUE, GTRUE, 4);
+        let stack_status_lbl = new_label("SS:SP = 0700:FFFE  |  BP = 0000");
+        add_class(stack_status_lbl, "win95-status");
+        gtk_label_set_xalign(stack_status_lbl, 0.0);
+        gtk_box_pack_start(stack_win.content_box, stack_status_lbl, GFALSE, GFALSE, 2);
+        connect_signal(
+            stack_canvas,
+            "draw",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut cairo_t, gpointer) -> gboolean,
+                GCallback,
+            >(on_stack_draw),
+            std::ptr::null_mut(),
+        );
 
         // 6. frmVars
         let vars_win =
@@ -340,17 +358,45 @@ impl AuxWindows {
         gtk_grid_attach(eg, ext_ascii, 1, 6, 1, 1);
         gtk_box_pack_start(ext_win.content_box, eg, GTRUE, GTRUE, 4);
 
-        // 9. frmOrigCode
+        // 9. frmOrigCode (interactive Win95 source view with active line highlight & synced red breakpoints)
         let orig_win = Win95Window::new(
             "orig_code",
             "original source code",
-            480,
-            380,
+            520,
+            400,
             false,
             Some(on_state_change),
         );
-        let (o_sw, orig_tv) = make_scrolled_tv(false);
-        gtk_box_pack_start(orig_win.content_box, o_sw, GTRUE, GTRUE, 4);
+        let orig_hint = new_label("Click a source line to toggle red breakpoint (synced with Disassembly)");
+        add_class(orig_hint, "win95-status");
+        gtk_label_set_xalign(orig_hint, 0.0);
+        gtk_box_pack_start(orig_win.content_box, orig_hint, GFALSE, GFALSE, 2);
+        let o_sw = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
+        gtk_scrolled_window_set_policy(o_sw, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+        add_class(o_sw, "win95-sunken");
+        let orig_canvas = gtk_drawing_area_new();
+        gtk_widget_set_size_request(orig_canvas, 480, 340);
+        gtk_widget_add_events(orig_canvas, GDK_BUTTON_PRESS_MASK);
+        gtk_container_add(o_sw, orig_canvas);
+        gtk_box_pack_start(orig_win.content_box, o_sw, GTRUE, GTRUE, 2);
+        connect_signal(
+            orig_canvas,
+            "draw",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut cairo_t, gpointer) -> gboolean,
+                GCallback,
+            >(on_orig_draw),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            orig_canvas,
+            "button-press-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventButton, gpointer) -> gboolean,
+                GCallback,
+            >(on_orig_click),
+            std::ptr::null_mut(),
+        );
 
         // 10. frmSymbolTableViewer
         let sym_win = Win95Window::new(
@@ -462,7 +508,8 @@ impl AuxWindows {
             fpu_win,
             fpu_tv,
             stack_win,
-            stack_tv,
+            stack_canvas,
+            stack_status_lbl,
             vars_win,
             vars_tv,
             vars_addr_entry,
@@ -483,7 +530,7 @@ impl AuxWindows {
             ext_ascii,
             ext_reg_name: "AX".into(),
             orig_win,
-            orig_tv,
+            orig_canvas,
             sym_win,
             sym_tv,
             list_win,
@@ -607,18 +654,15 @@ impl AuxWindows {
         );
         set_text_view_text(self.fpu_tv, &fpu_txt);
 
-        // Stack
-        let mut st_txt = format!("SS:SP = {:04X}:{:04X}\n\n", cpu.regs.ss, cpu.regs.sp);
-        for i in 0..16u16 {
-            let off = cpu.regs.sp.wrapping_add(i * 2);
-            let val = cpu.read_mem16(cpu.regs.ss, off);
-            let mark = if i == 0 { " <-- SP" } else { "" };
-            st_txt.push_str(&format!(
-                "{:04X}:{:04X}  {:04X}h ({:5}){}\n",
-                cpu.regs.ss, off, val, val, mark
-            ));
-        }
-        set_text_view_text(self.stack_tv, &st_txt);
+        // Stack redraw
+        set_label_text(
+            self.stack_status_lbl,
+            &format!(
+                "SS:SP = {:04X}:{:04X}  |  BP = {:04X}",
+                cpu.regs.ss, cpu.regs.sp, cpu.regs.bp
+            ),
+        );
+        gtk_widget_queue_draw(self.stack_canvas);
 
         // Vars
         let mut vtxt = String::from("Name             Addr       Size  Hex    Dec\n");
@@ -665,16 +709,11 @@ impl AuxWindows {
         }
         set_text_view_text(self.mem_tv, &mtxt);
 
-        // Original source code
-        let cur_phys = phys_addr(cpu.regs.cs, cpu.regs.ip) as u32;
-        let active_line = asm.and_then(|r| r.addr_to_line.get(&cur_phys).copied());
-        let mut otxt = String::new();
-        for (idx, line) in source.lines().enumerate() {
-            let ln = idx + 1;
-            let mark = if active_line == Some(ln) { ">>" } else { "  " };
-            otxt.push_str(&format!("{} {:4}: {}\n", mark, ln, line));
-        }
-        set_text_view_text(self.orig_tv, &otxt);
+        // Original source code redraw (resize height to fit all lines cleanly)
+        let line_count = source.lines().count().max(1);
+        let req_h = ((line_count * 18) + 24).max(320) as libc::c_int;
+        gtk_widget_set_size_request(self.orig_canvas, 480, req_h);
+        gtk_widget_queue_draw(self.orig_canvas);
 
         // Symbols & Listing
         if let Some(res) = asm {
@@ -879,4 +918,225 @@ unsafe extern "C" fn on_cond_apply(_w: *mut GtkWidget, _data: gpointer) {
             },
         );
     });
+}
+
+fn first_addr_for_line(asm: &AssemblerResult, line_1based: usize) -> Option<usize> {
+    asm.addr_to_line
+        .iter()
+        .filter(|(_, &ln)| ln == line_1based)
+        .map(|(&addr, _)| addr as usize)
+        .min()
+}
+
+unsafe extern "C" fn on_stack_draw(
+    widget: *mut GtkWidget,
+    cr: *mut cairo_t,
+    _data: gpointer,
+) -> gboolean {
+    let w = gtk_widget_get_allocated_width(widget).max(320) as f64;
+    let h = gtk_widget_get_allocated_height(widget).max(300) as f64;
+
+    // White sunken interior
+    cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+    cairo_rectangle(cr, 0.0, 0.0, w, h);
+    cairo_fill(cr);
+
+    // Win95 column header bar
+    let hdr_h = 22.0;
+    cairo_set_source_rgb(cr, 0.83, 0.82, 0.78);
+    cairo_rectangle(cr, 0.0, 0.0, w, hdr_h);
+    cairo_fill(cr);
+    cairo_set_source_rgb(cr, 0.5, 0.5, 0.5);
+    cairo_set_line_width(cr, 1.0);
+    cairo_move_to(cr, 0.0, hdr_h - 0.5);
+    cairo_line_to(cr, w, hdr_h - 0.5);
+    cairo_stroke(cr);
+
+    cairo_select_font_face(cr, cstr("DejaVu Sans Mono").as_ptr(), 0, 1);
+    cairo_set_font_size(cr, 11.0);
+    cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
+    cairo_move_to(cr, 8.0, 15.0);
+    cairo_show_text(cr, cstr("SS:OFF     HEX     DEC     ASCII").as_ptr());
+
+    cairo_select_font_face(cr, cstr("DejaVu Sans Mono").as_ptr(), 0, 0);
+    cairo_set_font_size(cr, 11.5);
+
+    with_app(|app| {
+        let ss = app.cpu.regs.ss;
+        let sp = app.cpu.regs.sp;
+        let bp = app.cpu.regs.bp;
+        let row_h = 18.0;
+
+        for i in 0..16u16 {
+            let y = hdr_h + (i as f64) * row_h;
+            let off = sp.wrapping_add(i * 2);
+            let val = app.cpu.read_mem16(ss, off);
+            let is_sp = i == 0;
+            let is_bp = !is_sp && off == bp;
+
+            if is_sp {
+                // Classic Win95 active highlight (navy + white text)
+                cairo_set_source_rgb(cr, 0.0, 0.0, 0.5);
+                cairo_rectangle(cr, 0.0, y, w, row_h);
+                cairo_fill(cr);
+            } else if is_bp {
+                cairo_set_source_rgb(cr, 0.86, 0.91, 1.0);
+                cairo_rectangle(cr, 0.0, y, w, row_h);
+                cairo_fill(cr);
+            } else if i % 2 == 1 {
+                cairo_set_source_rgb(cr, 0.965, 0.965, 0.95);
+                cairo_rectangle(cr, 0.0, y, w, row_h);
+                cairo_fill(cr);
+            }
+
+            // Subtle row divider
+            cairo_set_source_rgb(cr, 0.88, 0.88, 0.86);
+            cairo_move_to(cr, 0.0, y + row_h - 0.5);
+            cairo_line_to(cr, w, y + row_h - 0.5);
+            cairo_stroke(cr);
+
+            let hi = (val >> 8) as u8;
+            let lo = (val & 0xFF) as u8;
+            let c1 = if (0x20..=0x7E).contains(&hi) { hi as char } else { '.' };
+            let c2 = if (0x20..=0x7E).contains(&lo) { lo as char } else { '.' };
+            let tag = if is_sp {
+                " <SP"
+            } else if is_bp {
+                " <BP"
+            } else {
+                ""
+            };
+            let line = format!(
+                "{:04X}:{:04X}  {:04X}h  {:5}   '{}{}'{}",
+                ss, off, val, val, c1, c2, tag
+            );
+
+            if is_sp {
+                cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+            } else {
+                cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
+            }
+            cairo_move_to(cr, 8.0, y + 13.5);
+            cairo_show_text(cr, cstr(&line).as_ptr());
+        }
+    });
+    GFALSE
+}
+
+unsafe extern "C" fn on_orig_draw(
+    widget: *mut GtkWidget,
+    cr: *mut cairo_t,
+    _data: gpointer,
+) -> gboolean {
+    let w = gtk_widget_get_allocated_width(widget).max(460) as f64;
+    let h = gtk_widget_get_allocated_height(widget).max(320) as f64;
+    let gutter_w = 50.0;
+    let row_h = 18.0;
+
+    // White editor surface + Win95 left gutter
+    cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+    cairo_rectangle(cr, 0.0, 0.0, w, h);
+    cairo_fill(cr);
+
+    cairo_set_source_rgb(cr, 0.83, 0.82, 0.78);
+    cairo_rectangle(cr, 0.0, 0.0, gutter_w, h);
+    cairo_fill(cr);
+
+    cairo_set_source_rgb(cr, 0.5, 0.5, 0.5);
+    cairo_set_line_width(cr, 1.0);
+    cairo_move_to(cr, gutter_w - 0.5, 0.0);
+    cairo_line_to(cr, gutter_w - 0.5, h);
+    cairo_stroke(cr);
+
+    cairo_select_font_face(cr, cstr("DejaVu Sans Mono").as_ptr(), 0, 0);
+    cairo_set_font_size(cr, 12.0);
+
+    with_app(|app| {
+        let cur_phys = phys_addr(app.cpu.regs.cs, app.cpu.regs.ip) as u32;
+        let active_line = app
+            .last_asm
+            .as_ref()
+            .and_then(|r| r.addr_to_line.get(&cur_phys).copied());
+
+        for (idx, line) in app.last_source.lines().enumerate() {
+            let ln = idx + 1;
+            let y = (idx as f64) * row_h;
+            let line_addr = app
+                .last_asm
+                .as_ref()
+                .and_then(|r| first_addr_for_line(r, ln));
+            let is_bp = line_addr.map_or(false, |a| app.cpu.breakpoints.contains(&a));
+            let is_active = active_line == Some(ln);
+
+            if is_active {
+                // Classic emu8086 active instruction highlight (yellow + navy outline)
+                cairo_set_source_rgb(cr, 1.0, 1.0, 0.58);
+                cairo_rectangle(cr, gutter_w, y, w - gutter_w, row_h);
+                cairo_fill(cr);
+                cairo_set_source_rgb(cr, 0.0, 0.0, 0.55);
+                cairo_set_line_width(cr, 1.0);
+                cairo_rectangle(cr, gutter_w + 0.5, y + 0.5, w - gutter_w - 1.0, row_h - 1.0);
+                cairo_stroke(cr);
+            } else if is_bp {
+                // Soft red highlight for breakpointed source line
+                cairo_set_source_rgb(cr, 1.0, 0.89, 0.89);
+                cairo_rectangle(cr, gutter_w, y, w - gutter_w, row_h);
+                cairo_fill(cr);
+            }
+
+            // Red breakpoint dot in left gutter
+            if is_bp {
+                cairo_set_source_rgb(cr, 0.82, 0.08, 0.08);
+                cairo_arc(cr, 10.0, y + row_h * 0.5, 4.5, 0.0, 6.2832);
+                cairo_fill(cr);
+            }
+
+            // Active execution arrow in gutter
+            if is_active {
+                cairo_set_source_rgb(cr, 0.0, 0.0, 0.6);
+                cairo_move_to(cr, 16.0, y + 4.5);
+                cairo_line_to(cr, 22.0, y + 9.0);
+                cairo_line_to(cr, 16.0, y + 13.5);
+                cairo_fill(cr);
+            }
+
+            // Right-aligned line number in gutter
+            let ln_txt = format!("{:3}", ln);
+            if is_bp {
+                cairo_set_source_rgb(cr, 0.75, 0.0, 0.0);
+            } else if is_active {
+                cairo_set_source_rgb(cr, 0.0, 0.0, 0.55);
+            } else {
+                cairo_set_source_rgb(cr, 0.28, 0.28, 0.28);
+            }
+            cairo_move_to(cr, 23.0, y + 13.5);
+            cairo_show_text(cr, cstr(&ln_txt).as_ptr());
+
+            // Source text
+            cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
+            cairo_move_to(cr, gutter_w + 8.0, y + 13.5);
+            cairo_show_text(cr, cstr(line).as_ptr());
+        }
+    });
+    GFALSE
+}
+
+unsafe extern "C" fn on_orig_click(
+    _widget: *mut GtkWidget,
+    ev: *mut GdkEventButton,
+    _data: gpointer,
+) -> gboolean {
+    let ln = (((*ev).y / 18.0) as usize) + 1;
+    with_app_mut(|app| {
+        if let Some(addr) = app.last_asm.as_ref().and_then(|r| first_addr_for_line(r, ln)) {
+            if app.cpu.breakpoints.contains(&addr) {
+                app.cpu.breakpoints.remove(&addr);
+            } else {
+                app.cpu.breakpoints.insert(addr);
+            }
+            gtk_widget_queue_draw(app.aux.orig_canvas);
+            gtk_widget_queue_draw(app.emu_win.disasm_canvas);
+        }
+    });
+    GTRUE
 }
