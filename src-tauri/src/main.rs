@@ -1,4 +1,6 @@
-//! emu8086-native v4.08 — 100% Pure Native Rust Win32/Win95 Multi-Window Desktop App & CLI
+#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+
+//! emu8086-native v4.08 — Cross-Platform Native Rust GTK3/Cairo Win95 Multi-Window Desktop App & CLI
 //! Zero WebKit, Zero HTML/CSS/JS, Zero HTTP server.
 
 use emu8086_core::assembler::assemble;
