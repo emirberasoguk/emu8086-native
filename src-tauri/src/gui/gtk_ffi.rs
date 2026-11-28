@@ -300,6 +300,13 @@ extern "C" {
         iter: *mut GtkTextIter,
         char_offset: c_int,
     );
+    pub fn gtk_text_buffer_get_insert(buf: *mut GtkTextBuffer) -> *mut c_void;
+    pub fn gtk_text_buffer_get_iter_at_mark(
+        buf: *mut GtkTextBuffer,
+        iter: *mut GtkTextIter,
+        mark: *mut c_void,
+    );
+    pub fn gtk_text_iter_get_line(iter: *const GtkTextIter) -> c_int;
 
     pub fn gtk_menu_bar_new() -> *mut GtkWidget;
     pub fn gtk_menu_new() -> *mut GtkWidget;
