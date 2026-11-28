@@ -445,6 +445,7 @@ extern "C" {
     pub fn cairo_show_text(cr: *mut cairo_t, utf8: *const c_char);
     pub fn cairo_save(cr: *mut cairo_t);
     pub fn cairo_restore(cr: *mut cairo_t);
+    pub fn cairo_translate(cr: *mut cairo_t, tx: c_double, ty: c_double);
 }
 
 #[inline]

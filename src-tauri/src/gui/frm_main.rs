@@ -162,9 +162,12 @@ impl MainWindow {
 
     unsafe fn icon_button(label: &str, icon_id: usize) -> *mut GtkWidget {
         let b = gtk_button_new();
-        let hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
+        let hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+        gtk_widget_set_halign(hbox, 3); // GTK_ALIGN_CENTER
+        gtk_widget_set_valign(hbox, 3);
         let da = gtk_drawing_area_new();
         gtk_widget_set_size_request(da, 14, 14);
+        gtk_widget_set_valign(da, 3);
         connect_signal(
             da,
             "draw",
@@ -175,8 +178,9 @@ impl MainWindow {
             icon_id as gpointer,
         );
         let lbl = new_label(label);
-        gtk_box_pack_start(hbox, da, GFALSE, GFALSE, 0);
-        gtk_box_pack_start(hbox, lbl, GFALSE, GFALSE, 0);
+        gtk_widget_set_valign(lbl, 3);
+        gtk_box_pack_start(hbox, da, GFALSE, GFALSE, 1);
+        gtk_box_pack_start(hbox, lbl, GFALSE, GFALSE, 1);
         gtk_container_add(b, hbox);
         b
     }
@@ -307,26 +311,134 @@ impl MainWindow {
 }
 
 unsafe extern "C" fn draw_toolbar_icon(
-    _w: *mut GtkWidget,
+    widget: *mut GtkWidget,
     cr: *mut cairo_t,
     data: gpointer,
 ) -> gboolean {
+    let w = gtk_widget_get_allocated_width(widget).max(14) as f64;
+    let h = gtk_widget_get_allocated_height(widget).max(14) as f64;
+    cairo_save(cr);
+    cairo_translate(cr, ((w - 14.0) / 2.0).max(0.0), ((h - 14.0) / 2.0).max(0.0));
+
     let id = data as usize;
-    match id {
-        0 => cairo_set_source_rgb(cr, 1.0, 1.0, 1.0), // new
-        1 => cairo_set_source_rgb(cr, 0.9, 0.75, 0.2), // open
-        2 => cairo_set_source_rgb(cr, 0.1, 0.25, 0.75), // save
-        3 => cairo_set_source_rgb(cr, 0.1, 0.65, 0.2), // compile
-        4 => cairo_set_source_rgb(cr, 0.0, 0.45, 0.8), // emulate
-        5 => cairo_set_source_rgb(cr, 0.8, 0.25, 0.1), // compile & emulate
-        _ => cairo_set_source_rgb(cr, 0.35, 0.35, 0.45),
-    }
-    cairo_rectangle(cr, 2.0, 2.0, 10.0, 10.0);
-    cairo_fill(cr);
-    cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
     cairo_set_line_width(cr, 1.0);
-    cairo_rectangle(cr, 2.0, 2.0, 10.0, 10.0);
-    cairo_stroke(cr);
+    match id {
+        // 0: New (Win95 blank page with folded corner)
+        0 => {
+            cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+            cairo_move_to(cr, 2.5, 1.5);
+            cairo_line_to(cr, 8.5, 1.5);
+            cairo_line_to(cr, 11.5, 4.5);
+            cairo_line_to(cr, 11.5, 12.5);
+            cairo_line_to(cr, 2.5, 12.5);
+            cairo_line_to(cr, 2.5, 1.5);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.78, 0.78, 0.82);
+            cairo_move_to(cr, 8.5, 1.5);
+            cairo_line_to(cr, 8.5, 4.5);
+            cairo_line_to(cr, 11.5, 4.5);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.2, 0.2, 0.25);
+            cairo_move_to(cr, 2.5, 1.5);
+            cairo_line_to(cr, 8.5, 1.5);
+            cairo_line_to(cr, 11.5, 4.5);
+            cairo_line_to(cr, 11.5, 12.5);
+            cairo_line_to(cr, 2.5, 12.5);
+            cairo_line_to(cr, 2.5, 1.5);
+            cairo_stroke(cr);
+        }
+        // 1: Open (Win95 golden folder)
+        1 => {
+            cairo_set_source_rgb(cr, 0.86, 0.68, 0.18);
+            cairo_rectangle(cr, 1.5, 2.5, 4.8, 2.2);
+            cairo_rectangle(cr, 1.5, 4.2, 11.0, 7.8);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.98, 0.84, 0.35);
+            cairo_rectangle(cr, 2.5, 5.5, 9.0, 5.5);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.45, 0.34, 0.08);
+            cairo_rectangle(cr, 1.5, 4.2, 11.0, 7.8);
+            cairo_stroke(cr);
+        }
+        // 2: Save (Win95 3.5" navy floppy disk)
+        2 => {
+            cairo_set_source_rgb(cr, 0.08, 0.22, 0.62);
+            cairo_rectangle(cr, 1.5, 1.5, 11.0, 11.0);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.78, 0.8, 0.84);
+            cairo_rectangle(cr, 3.8, 1.8, 6.2, 4.0);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.08, 0.22, 0.62);
+            cairo_rectangle(cr, 7.6, 2.4, 1.4, 2.6);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+            cairo_rectangle(cr, 3.2, 7.2, 7.6, 4.6);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.1, 0.1, 0.15);
+            cairo_rectangle(cr, 1.5, 1.5, 11.0, 11.0);
+            cairo_stroke(cr);
+        }
+        // 3: Compile (green build gear)
+        3 => {
+            cairo_set_source_rgb(cr, 0.12, 0.56, 0.18);
+            cairo_arc(cr, 7.0, 7.0, 4.2, 0.0, 6.2832);
+            cairo_fill(cr);
+            for (tx, ty) in [
+                (6.0, 1.2), (6.0, 10.8), (1.2, 6.0), (10.8, 6.0),
+                (2.4, 2.4), (9.6, 2.4), (2.4, 9.6), (9.6, 9.6),
+            ] {
+                cairo_rectangle(cr, tx, ty, 2.0, 2.0);
+            }
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.88, 0.88, 0.88);
+            cairo_arc(cr, 7.0, 7.0, 2.0, 0.0, 6.2832);
+            cairo_fill(cr);
+        }
+        // 4 | 5: Emulate (8086 CPU chip + green run arrow)
+        4 | 5 => {
+            cairo_set_source_rgb(cr, 0.18, 0.22, 0.35);
+            cairo_rectangle(cr, 2.5, 2.5, 9.0, 9.0);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.45, 0.45, 0.5);
+            for p in [3.8, 6.4, 9.0] {
+                cairo_rectangle(cr, 0.8, p, 1.7, 1.1);
+                cairo_rectangle(cr, 11.5, p, 1.7, 1.1);
+            }
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.25, 0.85, 0.35);
+            cairo_move_to(cr, 5.2, 4.3);
+            cairo_line_to(cr, 9.8, 7.0);
+            cairo_line_to(cr, 5.2, 9.7);
+            cairo_fill(cr);
+        }
+        // 8: ASCII Table (Win95 character grid)
+        8 => {
+            cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+            cairo_rectangle(cr, 1.5, 1.5, 11.0, 11.0);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.0, 0.0, 0.55);
+            cairo_rectangle(cr, 1.5, 1.5, 11.0, 3.0);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.25, 0.25, 0.3);
+            cairo_rectangle(cr, 1.5, 1.5, 11.0, 11.0);
+            cairo_stroke(cr);
+            cairo_move_to(cr, 5.2, 4.5);
+            cairo_line_to(cr, 5.2, 12.5);
+            cairo_move_to(cr, 8.8, 4.5);
+            cairo_line_to(cr, 8.8, 12.5);
+            cairo_move_to(cr, 1.5, 7.2);
+            cairo_line_to(cr, 12.5, 7.2);
+            cairo_move_to(cr, 1.5, 9.8);
+            cairo_line_to(cr, 12.5, 9.8);
+            cairo_stroke(cr);
+        }
+        _ => {
+            cairo_set_source_rgb(cr, 0.35, 0.35, 0.45);
+            cairo_rectangle(cr, 2.5, 2.5, 9.0, 9.0);
+            cairo_fill(cr);
+        }
+    }
+    cairo_restore(cr);
     GFALSE
 }
 

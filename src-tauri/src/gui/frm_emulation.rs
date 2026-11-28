@@ -538,8 +538,11 @@ impl EmulationWindow {
 unsafe fn emu_icon_button(label: &str, icon_id: usize) -> (*mut GtkWidget, *mut GtkWidget) {
     let b = gtk_button_new();
     let hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    gtk_widget_set_halign(hbox, 3); // GTK_ALIGN_CENTER
+    gtk_widget_set_valign(hbox, 3);
     let da = gtk_drawing_area_new();
     gtk_widget_set_size_request(da, 14, 14);
+    gtk_widget_set_valign(da, 3);
     connect_signal(
         da,
         "draw",
@@ -550,6 +553,7 @@ unsafe fn emu_icon_button(label: &str, icon_id: usize) -> (*mut GtkWidget, *mut 
         icon_id as gpointer,
     );
     let lbl = new_label(label);
+    gtk_widget_set_valign(lbl, 3);
     gtk_box_pack_start(hbox, da, GFALSE, GFALSE, 1);
     gtk_box_pack_start(hbox, lbl, GFALSE, GFALSE, 1);
     gtk_container_add(b, hbox);
@@ -557,10 +561,15 @@ unsafe fn emu_icon_button(label: &str, icon_id: usize) -> (*mut GtkWidget, *mut 
 }
 
 unsafe extern "C" fn draw_emu_icon(
-    _w: *mut GtkWidget,
+    widget: *mut GtkWidget,
     cr: *mut cairo_t,
     data: gpointer,
 ) -> gboolean {
+    let w = gtk_widget_get_allocated_width(widget).max(14) as f64;
+    let h = gtk_widget_get_allocated_height(widget).max(14) as f64;
+    cairo_save(cr);
+    cairo_translate(cr, ((w - 14.0) / 2.0).max(0.0), ((h - 14.0) / 2.0).max(0.0));
+
     let id = data as usize;
     cairo_set_line_width(cr, 1.3);
     match id {
@@ -697,6 +706,7 @@ unsafe extern "C" fn draw_emu_icon(
             cairo_fill(cr);
         }
     }
+    cairo_restore(cr);
     GFALSE
 }
 
