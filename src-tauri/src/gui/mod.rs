@@ -167,6 +167,8 @@ impl NativeGuiApp {
             ));
             self.cpu.load_program(&res);
             self.devices.reset(&mut self.cpu.port_bus, true);
+            // Close stale virtual device windows from previous program before opening new ones
+            self.dev_wins.hide_all();
 
             // Auto-open #start=...# virtual devices
             let start_devs = parse_start_directives(&src);
@@ -198,6 +200,12 @@ impl NativeGuiApp {
                 if ctx.open_stack {
                     self.aux.stack_win.present();
                 }
+                if ctx.open_fpu {
+                    self.aux.fpu_win.present();
+                }
+                self.arrange_smart_windows();
+            } else {
+                self.arrange_smart_windows();
             }
         } else {
             set_label_text(self.main_win.status_lbl, "Compilation failed (see output)");
@@ -208,15 +216,63 @@ impl NativeGuiApp {
         self.refresh_all();
     }
 
+    pub unsafe fn arrange_smart_windows(&self) {
+        let (screen_w, screen_h) = screen_work_area();
+        let primary_win = if self.emu_win.win.is_visible() {
+            &self.emu_win.win
+        } else {
+            &self.main_win.win
+        };
+        let primary_size = primary_win.default_size();
+
+        let mut satellites: Vec<(&win95_theme::Win95Window, (i32, i32))> = Vec::new();
+        if self.screen_win.win.is_visible() {
+            satellites.push((&self.screen_win.win, self.screen_win.win.default_size()));
+        }
+        for dev in [
+            VirtualDeviceId::LedDisplay,
+            VirtualDeviceId::TrafficLights,
+            VirtualDeviceId::StepperMotor,
+            VirtualDeviceId::Thermometer,
+            VirtualDeviceId::Robot,
+            VirtualDeviceId::Printer,
+            VirtualDeviceId::Simple,
+            VirtualDeviceId::VgaState,
+        ] {
+            if self.dev_wins.is_device_visible(dev) {
+                let w = self.dev_wins.window_for(dev);
+                satellites.push((w, w.default_size()));
+            }
+        }
+        if self.aux.stack_win.is_visible() {
+            satellites.push((&self.aux.stack_win, self.aux.stack_win.default_size()));
+        }
+        if self.aux.fpu_win.is_visible() {
+            satellites.push((&self.aux.fpu_win, self.aux.fpu_win.default_size()));
+        }
+
+        let sizes: Vec<(i32, i32)> = satellites.iter().map(|(_, s)| *s).collect();
+        let layout = compute_smart_layout(screen_w, screen_h, primary_size, &sizes);
+        primary_win.move_to(layout.primary.0, layout.primary.1);
+        for ((win, _), (x, y)) in satellites.iter().zip(layout.satellites.iter()) {
+            win.move_to(*x, *y);
+        }
+    }
+
     pub unsafe fn auto_open_port_devices(&mut self) {
         let ports = self.cpu.last_step_ports.clone();
+        let mut opened_any = false;
         for port in ports {
             if let Some(dev) = device_for_port(port) {
                 if !self.dev_wins.is_device_visible(dev) {
                     self.devices.activate(dev, &mut self.cpu.port_bus);
                     self.dev_wins.open_device(dev);
+                    opened_any = true;
                 }
             }
+        }
+        if opened_any {
+            self.arrange_smart_windows();
         }
     }
 
@@ -323,7 +379,7 @@ pub fn run_native_gui() {
         }
         install_win95_theme();
         let app = NativeGuiApp::new();
-        app.main_win.win.present();
+        app.main_win.win.present_at(24, 36);
         app.refresh_taskbar();
         APP.with(|cell| {
             *cell.borrow_mut() = Some(app);
@@ -443,6 +499,79 @@ pub struct ContextWindows {
     pub devices: Vec<VirtualDeviceId>,
     pub open_screen: bool,
     pub open_stack: bool,
+    pub open_fpu: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SmartLayout {
+    pub primary: (i32, i32),
+    pub satellites: Vec<(i32, i32)>,
+}
+
+/// Computes non-overlapping desktop coordinates for the primary window (left) and
+/// satellite hardware/auxiliary windows (packed into right-side shelves, wrapping to
+/// bottom shelf below the primary window when vertical space fills up).
+pub fn compute_smart_layout(
+    screen_w: i32,
+    screen_h: i32,
+    primary_size: (i32, i32),
+    satellites: &[(i32, i32)],
+) -> SmartLayout {
+    const MARGIN_X: i32 = 24;
+    const MARGIN_Y: i32 = 36;
+    const GAP: i32 = 14;
+    const TITLEBAR_PAD: i32 = 32;
+
+    let sw = screen_w.max(800);
+    let sh = screen_h.max(600);
+    let primary = (MARGIN_X, MARGIN_Y);
+
+    let right_zone_x = MARGIN_X + primary_size.0 + GAP;
+    let right_zone_avail = sw - right_zone_x - MARGIN_X;
+    let bottom_zone_y = MARGIN_Y + primary_size.1 + TITLEBAR_PAD + GAP;
+
+    let mut placed = Vec::with_capacity(satellites.len());
+    let mut cur_x = if right_zone_avail >= 260 {
+        right_zone_x
+    } else {
+        MARGIN_X
+    };
+    let mut zone_left = cur_x;
+    let mut cur_y = if right_zone_avail >= 260 {
+        MARGIN_Y
+    } else {
+        bottom_zone_y
+    };
+    let mut row_max_h = 0i32;
+
+    for &(w, h) in satellites {
+        let eff_h = h + TITLEBAR_PAD;
+        // Wrap to next row if this window exceeds the right screen edge
+        if cur_x > zone_left && cur_x + w + MARGIN_X > sw {
+            cur_x = zone_left;
+            cur_y += row_max_h + GAP;
+            row_max_h = 0;
+        }
+        // If right column overflows vertically, spill into the bottom strip under primary
+        if zone_left == right_zone_x && cur_y + eff_h + MARGIN_Y > sh && bottom_zone_y < sh {
+            zone_left = MARGIN_X;
+            cur_x = MARGIN_X;
+            cur_y = bottom_zone_y.max(cur_y);
+            row_max_h = 0;
+        }
+
+        let clamped_x = cur_x.clamp(MARGIN_X, (sw - w - MARGIN_X).max(MARGIN_X));
+        let clamped_y = cur_y.clamp(MARGIN_Y, (sh - eff_h - MARGIN_Y).max(MARGIN_Y));
+        placed.push((clamped_x, clamped_y));
+
+        cur_x += w + GAP;
+        row_max_h = row_max_h.max(eff_h);
+    }
+
+    SmartLayout {
+        primary,
+        satellites: placed,
+    }
 }
 
 pub fn device_for_port(port: u16) -> Option<VirtualDeviceId> {
@@ -475,11 +604,35 @@ fn parse_port_token(tok: &str) -> Option<u16> {
     }
 }
 
+fn strip_comments_and_strings(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut quote: Option<char> = None;
+    for ch in line.chars() {
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+            out.push(' ');
+        } else if ch == ';' {
+            break;
+        } else if ch == '\'' || ch == '"' {
+            quote = Some(ch);
+            out.push(' ');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 pub fn detect_context_windows(src: &str) -> ContextWindows {
     let mut ctx = ContextWindows::default();
+    let mut last_dx_port: Option<u16> = None;
+    let mut saw_mode_13h = false;
 
     for raw_line in src.lines() {
-        let code = raw_line.split(';').next().unwrap_or("").trim();
+        let cleaned = strip_comments_and_strings(raw_line);
+        let code = cleaned.trim();
         if code.is_empty() {
             continue;
         }
@@ -495,12 +648,33 @@ pub fn detect_context_windows(src: &str) -> ContextWindows {
         if upper.contains("B800") {
             ctx.open_screen = true;
         }
+        if upper.contains("A000") {
+            ctx.open_screen = true;
+            push_unique_dev(&mut ctx.devices, VirtualDeviceId::VgaState);
+        }
 
         for (i, &tok) in tokens.iter().enumerate() {
             match tok {
+                "MOV" => {
+                    if let (Some(&dst), Some(&val)) = (tokens.get(i + 1), tokens.get(i + 2)) {
+                        if dst == "DX" {
+                            last_dx_port = parse_port_token(val);
+                        }
+                        if (dst == "AL" || dst == "AX")
+                            && (val == "13H" || val == "0013H" || val == "0X13")
+                        {
+                            saw_mode_13h = true;
+                        }
+                    }
+                }
                 "OUT" => {
                     if let Some(&port_tok) = tokens.get(i + 1) {
-                        if let Some(port) = parse_port_token(port_tok) {
+                        let port_opt = if port_tok == "DX" {
+                            last_dx_port
+                        } else {
+                            parse_port_token(port_tok)
+                        };
+                        if let Some(port) = port_opt {
                             if let Some(dev) = device_for_port(port) {
                                 push_unique_dev(&mut ctx.devices, dev);
                             }
@@ -508,10 +682,15 @@ pub fn detect_context_windows(src: &str) -> ContextWindows {
                     }
                 }
                 "IN" => {
-                    // `IN AL, 125` or `IN 125`
+                    // `IN AL, 125` or `IN AL, DX` or `IN 125`
                     for offset in [1usize, 2usize] {
                         if let Some(&port_tok) = tokens.get(i + offset) {
-                            if let Some(port) = parse_port_token(port_tok) {
+                            let port_opt = if port_tok == "DX" {
+                                last_dx_port
+                            } else {
+                                parse_port_token(port_tok)
+                            };
+                            if let Some(port) = port_opt {
                                 if let Some(dev) = device_for_port(port) {
                                     push_unique_dev(&mut ctx.devices, dev);
                                 }
@@ -521,14 +700,24 @@ pub fn detect_context_windows(src: &str) -> ContextWindows {
                 }
                 "INT" => {
                     if let Some(&vec_tok) = tokens.get(i + 1) {
-                        if vec_tok == "10H" || vec_tok == "10" || vec_tok == "21H" || vec_tok == "21"
-                        {
+                        if matches!(vec_tok, "10H" | "10" | "16H" | "16" | "21H" | "21") {
                             ctx.open_screen = true;
+                        }
+                        if matches!(vec_tok, "10H" | "10") && saw_mode_13h {
+                            push_unique_dev(&mut ctx.devices, VirtualDeviceId::VgaState);
                         }
                     }
                 }
+                "PRINT" | "PRINTN" | "PUTC" | "PTHIS" | "CLEAR_SCREEN" | "GET_STRING"
+                | "PRINT_STRING" | "SCAN_NUM" | "PRINT_NUM" | "PRINT_NUM_UNS" => {
+                    ctx.open_screen = true;
+                }
                 "PUSH" | "CALL" => {
                     ctx.open_stack = true;
+                }
+                "FINIT" | "FNINIT" | "FLD" | "FILD" | "FST" | "FSTP" | "FADD" | "FSUB"
+                | "FMUL" | "FDIV" | "FSQRT" | "FSIN" | "FCOS" => {
+                    ctx.open_fpu = true;
                 }
                 _ => {}
             }
@@ -543,6 +732,10 @@ mod tests {
     use super::*;
     use crate::gui::frm_main::tokenize_8086_for_highlight;
 
+    fn rects_overlap(a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)) -> bool {
+        a.0 < b.0 + b.2 && a.0 + a.2 > b.0 && a.1 < b.1 + b.3 && a.1 + a.3 > b.1
+    }
+
     #[test]
     fn test_syntax_tokenizer_tags() {
         let src = "mov ax, 1234h ; comment\nmsg db 'hi'\n";
@@ -555,14 +748,47 @@ mod tests {
     }
 
     #[test]
-    fn test_detect_context_windows_ignores_comments() {
-        let src = "; out 199, ax\nmov ax, 1\nout 4, ax\nin al, 125\nint 21h\npush ax\n";
+    fn test_detect_context_windows_ignores_comments_and_strings() {
+        let src = "; out 199, ax\nmsg db 'out 7, al'\nmov ax, 1\nout 4, ax\nin al, 125\nint 21h\npush ax\n";
         let ctx = detect_context_windows(src);
         assert!(!ctx.devices.contains(&VirtualDeviceId::LedDisplay));
+        assert!(!ctx.devices.contains(&VirtualDeviceId::StepperMotor));
         assert!(ctx.devices.contains(&VirtualDeviceId::TrafficLights));
         assert!(ctx.devices.contains(&VirtualDeviceId::Thermometer));
         assert!(ctx.open_screen);
         assert!(ctx.open_stack);
+        assert!(!ctx.open_fpu);
+    }
+
+    #[test]
+    fn test_detect_context_windows_vga_dx_port_fpu_and_macros() {
+        let src = "mov dx, 199\nout dx, ax\nmov al, 13h\nint 10h\nfinit\nfld1\nprint 'hi'\n";
+        let ctx = detect_context_windows(src);
+        assert!(ctx.devices.contains(&VirtualDeviceId::LedDisplay));
+        assert!(ctx.devices.contains(&VirtualDeviceId::VgaState));
+        assert!(ctx.open_screen);
+        assert!(ctx.open_fpu);
+    }
+
+    #[test]
+    fn test_smart_layout_zero_overlap_multi_device() {
+        let primary = (760, 560);
+        let sats = vec![(540, 320), (340, 150), (300, 290), (300, 300)];
+        let layout = compute_smart_layout(1920, 1080, primary, &sats);
+        let mut all_rects = vec![(layout.primary.0, layout.primary.1, primary.0, primary.1)];
+        for ((x, y), (w, h)) in layout.satellites.iter().zip(sats.iter()) {
+            all_rects.push((*x, *y, *w, *h));
+        }
+        for i in 0..all_rects.len() {
+            for j in (i + 1)..all_rects.len() {
+                assert!(
+                    !rects_overlap(all_rects[i], all_rects[j]),
+                    "windows {i} {:?} and {j} {:?} overlap",
+                    all_rects[i],
+                    all_rects[j]
+                );
+            }
+        }
     }
 
     #[test]

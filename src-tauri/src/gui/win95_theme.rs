@@ -400,6 +400,22 @@ impl Win95Window {
         }
     }
 
+    pub fn default_size(&self) -> (i32, i32) {
+        (self.state.default_w as i32, self.state.default_h as i32)
+    }
+
+    pub unsafe fn move_to(&self, x: i32, y: i32) {
+        if !self.state.is_maximized.get() {
+            gtk_window_move(self.window, x as c_int, y as c_int);
+        }
+    }
+
+    pub unsafe fn present_at(&self, x: i32, y: i32) {
+        self.move_to(x, y);
+        self.present();
+        self.move_to(x, y);
+    }
+
     pub unsafe fn hide(&self) {
         self.state.is_minimized.set(false);
         gtk_widget_hide(self.window);

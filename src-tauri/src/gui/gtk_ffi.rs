@@ -324,6 +324,22 @@ extern "C" {
 #[link(name = "gdk-3")]
 extern "C" {
     pub fn gdk_screen_get_default() -> *mut GdkScreen;
+    pub fn gdk_screen_get_width(screen: *mut GdkScreen) -> c_int;
+    pub fn gdk_screen_get_height(screen: *mut GdkScreen) -> c_int;
+}
+
+pub unsafe fn screen_work_area() -> (i32, i32) {
+    let screen = gdk_screen_get_default();
+    if screen.is_null() {
+        return (1600, 900);
+    }
+    let w = gdk_screen_get_width(screen);
+    let h = gdk_screen_get_height(screen);
+    if w >= 800 && h >= 600 {
+        (w as i32, h as i32)
+    } else {
+        (1600, 900)
+    }
 }
 
 #[link(name = "gobject-2.0")]
