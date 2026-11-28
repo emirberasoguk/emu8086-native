@@ -123,13 +123,11 @@ impl MainWindow {
         init_syntax_tags(editor_buf);
         set_text_view_text(editor_tv, DEFAULT_SOURCE);
         apply_syntax_highlighting(editor_buf);
-        gtk_container_add(sw_ed, editor_tv);
-        gtk_box_pack_start(editor_row, sw_ed, GTRUE, GTRUE, 0);
-
         let vadj = gtk_scrolled_window_get_vadjustment(sw_ed);
         let sw_ln = gtk_scrolled_window_new(std::ptr::null_mut(), vadj);
         gtk_scrolled_window_set_policy(sw_ln, GTK_POLICY_NEVER, GTK_POLICY_EXTERNAL);
-        gtk_widget_set_size_request(sw_ln, 48, -1);
+        gtk_widget_set_size_request(sw_ln, 44, -1);
+        add_class(sw_ln, "win95-gutter-wrap");
         let line_num_tv = gtk_text_view_new();
         add_class(line_num_tv, "win95-gutter");
         gtk_text_view_set_monospace(line_num_tv, GTRUE);
@@ -143,7 +141,11 @@ impl MainWindow {
         init_gutter_tags(gtk_text_view_get_buffer(line_num_tv));
         update_line_numbers(line_num_tv, DEFAULT_SOURCE, &[]);
         gtk_container_add(sw_ln, line_num_tv);
+
+        // Left: line numbers gutter, Right: source code editor
         gtk_box_pack_start(editor_row, sw_ln, GFALSE, GFALSE, 0);
+        gtk_container_add(sw_ed, editor_tv);
+        gtk_box_pack_start(editor_row, sw_ed, GTRUE, GTRUE, 0);
 
         connect_signal(
             editor_buf,

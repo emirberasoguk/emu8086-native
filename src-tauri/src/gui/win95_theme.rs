@@ -184,17 +184,23 @@ entry {
     font-size: 11px;
 }
 
-textview, textview text {
+textview, textview text, textview text:focus {
     background-color: #FFFFFF;
     color: #000000;
     caret-color: #000000;
+    -gtk-cursor-aspect-ratio: 0.08;
     font-family: "DejaVu Sans Mono", "Courier New", monospace;
     font-size: 12px;
 }
 
+.win95-gutter-wrap {
+    background-color: #D4D0C8;
+    border-right: 1px solid #808080;
+}
+
 .win95-gutter, .win95-gutter text {
-    background-color: #E8E8E4;
-    color: #555555;
+    background-color: #D4D0C8;
+    color: #404040;
     font-family: "DejaVu Sans Mono", "Courier New", monospace;
     font-size: 12px;
 }
