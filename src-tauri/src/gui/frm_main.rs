@@ -5,7 +5,7 @@
 
 use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
-use crate::gui::with_app_mut;
+use crate::gui::{with_app, with_app_mut};
 
 pub const DEFAULT_SOURCE: &str = r#"name "hello"
 org 100h
@@ -164,6 +164,15 @@ impl MainWindow {
                 unsafe extern "C" fn(*mut GtkTextBuffer, *const GtkTextIter, *mut libc::c_void, gpointer),
                 GCallback,
             >(on_editor_mark_set),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            editor_tv,
+            "key-press-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventKey, gpointer) -> gboolean,
+                GCallback,
+            >(on_editor_key_press),
             std::ptr::null_mut(),
         );
         gtk_box_pack_start(win.content_box, editor_row, GTRUE, GTRUE, 2);
@@ -338,7 +347,13 @@ impl MainWindow {
                     ("Options", 9),
                 ],
             ),
-            ("Help", vec![("About emu8086", 10)]),
+            (
+                "Help",
+                vec![
+                    ("Documentation & 8086 Reference (F1)", 11),
+                    ("About emu8086", 10),
+                ],
+            ),
         ];
         for (title, items) in other {
             let root = new_menu_item(title);
@@ -657,6 +672,7 @@ unsafe fn handle_main_cmd(cmd: usize) {
         8 => app.tools.ascii_win.present(),
         9 => app.tools.options_win.present(),
         10 => app.tools.about_win.present(),
+        11 => app.help_win.win.present(),
         20 => app.screen_win.win.present(),
         99 => gtk_main_quit(),
         _ => {}
@@ -980,6 +996,42 @@ unsafe fn run_live_editor_check(buf: *mut GtkTextBuffer) {
 
 unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gpointer) {
     run_live_editor_check(buf);
+}
+
+unsafe extern "C" fn on_editor_key_press(
+    _widget: *mut GtkWidget,
+    ev: *mut GdkEventKey,
+    _data: gpointer,
+) -> gboolean {
+    // GDK_KEY_F1 = 0xFFBE -> open context-sensitive 8086 Help for word under cursor
+    if (*ev).keyval == 0xFFBE {
+        with_app(|app| {
+            let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
+            let src = get_text_view_text(app.main_win.editor_tv);
+            let mark = gtk_text_buffer_get_insert(buf);
+            let mut word = String::new();
+            if !mark.is_null() {
+                let mut iter = GtkTextIter::default();
+                gtk_text_buffer_get_iter_at_mark(buf, &mut iter, mark);
+                let off = gtk_text_iter_get_offset(&iter).max(0) as usize;
+                let chars: Vec<char> = src.chars().collect();
+                let mut s = off.min(chars.len());
+                while s > 0 && (chars[s - 1].is_ascii_alphanumeric() || chars[s - 1] == '_') {
+                    s -= 1;
+                }
+                let mut e = off.min(chars.len());
+                while e < chars.len() && (chars[e].is_ascii_alphanumeric() || chars[e] == '_') {
+                    e += 1;
+                }
+                if s < e {
+                    word = chars[s..e].iter().collect();
+                }
+            }
+            app.help_win.open_with_query(&word);
+        });
+        return GTRUE;
+    }
+    GFALSE
 }
 
 unsafe extern "C" fn on_editor_mark_set(
