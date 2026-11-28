@@ -60,6 +60,7 @@ pub const EXAMPLES: [(&str, &str); 8] = [
 pub struct MainWindow {
     pub win: Win95Window,
     pub editor_tv: *mut GtkWidget,
+    pub line_num_tv: *mut GtkWidget,
     pub output_tv: *mut GtkWidget,
     pub status_lbl: *mut GtkWidget,
     pub taskbar_box: *mut GtkWidget,
@@ -106,17 +107,44 @@ impl MainWindow {
         }
         gtk_box_pack_start(win.content_box, tb, GFALSE, GFALSE, 0);
 
-        // 3. Monospace Source Code Editor
+        // 3. Monospace Source Code Editor + Right-side Line Number Gutter
+        let editor_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        add_class(editor_row, "win95-sunken");
+
         let sw_ed = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
         gtk_scrolled_window_set_policy(sw_ed, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
-        add_class(sw_ed, "win95-sunken");
         let editor_tv = gtk_text_view_new();
         gtk_text_view_set_monospace(editor_tv, GTRUE);
         gtk_text_view_set_editable(editor_tv, GTRUE);
+        gtk_text_view_set_wrap_mode(editor_tv, GTK_WRAP_NONE);
+        gtk_text_view_set_left_margin(editor_tv, 4);
+        gtk_text_view_set_right_margin(editor_tv, 4);
         let editor_buf = gtk_text_view_get_buffer(editor_tv);
         init_syntax_tags(editor_buf);
         set_text_view_text(editor_tv, DEFAULT_SOURCE);
         apply_syntax_highlighting(editor_buf);
+        gtk_container_add(sw_ed, editor_tv);
+        gtk_box_pack_start(editor_row, sw_ed, GTRUE, GTRUE, 0);
+
+        let vadj = gtk_scrolled_window_get_vadjustment(sw_ed);
+        let sw_ln = gtk_scrolled_window_new(std::ptr::null_mut(), vadj);
+        gtk_scrolled_window_set_policy(sw_ln, GTK_POLICY_NEVER, GTK_POLICY_EXTERNAL);
+        gtk_widget_set_size_request(sw_ln, 48, -1);
+        let line_num_tv = gtk_text_view_new();
+        add_class(line_num_tv, "win95-gutter");
+        gtk_text_view_set_monospace(line_num_tv, GTRUE);
+        gtk_text_view_set_editable(line_num_tv, GFALSE);
+        gtk_text_view_set_cursor_visible(line_num_tv, GFALSE);
+        gtk_widget_set_can_focus(line_num_tv, GFALSE);
+        gtk_text_view_set_wrap_mode(line_num_tv, GTK_WRAP_NONE);
+        gtk_text_view_set_justification(line_num_tv, GTK_JUSTIFY_RIGHT);
+        gtk_text_view_set_left_margin(line_num_tv, 4);
+        gtk_text_view_set_right_margin(line_num_tv, 6);
+        init_gutter_tags(gtk_text_view_get_buffer(line_num_tv));
+        update_line_numbers(line_num_tv, DEFAULT_SOURCE, &[]);
+        gtk_container_add(sw_ln, line_num_tv);
+        gtk_box_pack_start(editor_row, sw_ln, GFALSE, GFALSE, 0);
+
         connect_signal(
             editor_buf,
             "changed",
@@ -125,8 +153,7 @@ impl MainWindow {
             ),
             std::ptr::null_mut(),
         );
-        gtk_container_add(sw_ed, editor_tv);
-        gtk_box_pack_start(win.content_box, sw_ed, GTRUE, GTRUE, 2);
+        gtk_box_pack_start(win.content_box, editor_row, GTRUE, GTRUE, 2);
 
         // 4. Compiler Output Pane
         let sw_out = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
@@ -154,6 +181,7 @@ impl MainWindow {
         Self {
             win,
             editor_tv,
+            line_num_tv,
             output_tv,
             status_lbl,
             taskbar_box,
@@ -652,6 +680,113 @@ unsafe fn init_syntax_tags(buf: *mut GtkTextBuffer) {
             std::ptr::null::<libc::c_char>(),
         );
     }
+    let cname = cstr("err");
+    let c_ul = cstr("underline");
+    let c_bg = cstr("background");
+    let c_bg_val = cstr("#FFE4E4");
+    gtk_text_buffer_create_tag(
+        buf,
+        cname.as_ptr(),
+        c_ul.as_ptr(),
+        PANGO_UNDERLINE_ERROR,
+        c_bg.as_ptr(),
+        c_bg_val.as_ptr(),
+        std::ptr::null::<libc::c_char>(),
+    );
+}
+
+unsafe fn init_gutter_tags(buf: *mut GtkTextBuffer) {
+    let cname = cstr("err_line");
+    let c_fg = cstr("foreground");
+    let c_fg_val = cstr("#CC0000");
+    let c_bg = cstr("background");
+    let c_bg_val = cstr("#FFE4E4");
+    gtk_text_buffer_create_tag(
+        buf,
+        cname.as_ptr(),
+        c_fg.as_ptr(),
+        c_fg_val.as_ptr(),
+        c_bg.as_ptr(),
+        c_bg_val.as_ptr(),
+        std::ptr::null::<libc::c_char>(),
+    );
+}
+
+pub fn line_char_range(src: &str, line_1based: usize) -> Option<(usize, usize)> {
+    if line_1based == 0 {
+        return None;
+    }
+    let mut cur_line = 1usize;
+    let mut line_start = 0usize;
+    let chars: Vec<char> = src.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() && cur_line < line_1based {
+        if chars[i] == '\n' {
+            cur_line += 1;
+            line_start = i + 1;
+        }
+        i += 1;
+    }
+    if cur_line != line_1based {
+        return None;
+    }
+    let mut line_end = line_start;
+    while line_end < chars.len() && chars[line_end] != '\n' {
+        line_end += 1;
+    }
+    let mut trim_start = line_start;
+    while trim_start < line_end && chars[trim_start].is_ascii_whitespace() {
+        trim_start += 1;
+    }
+    if trim_start < line_end {
+        Some((trim_start, line_end))
+    } else if line_start < line_end {
+        Some((line_start, line_end))
+    } else {
+        None
+    }
+}
+
+unsafe fn apply_error_highlights(
+    buf: *mut GtkTextBuffer,
+    src: &str,
+    error_lines: &[usize],
+) {
+    let mut s_iter = GtkTextIter::default();
+    let mut e_iter = GtkTextIter::default();
+    let ctag = cstr("err");
+    for &ln in error_lines {
+        if let Some((s, e)) = line_char_range(src, ln) {
+            gtk_text_buffer_get_iter_at_offset(buf, &mut s_iter, s as libc::c_int);
+            gtk_text_buffer_get_iter_at_offset(buf, &mut e_iter, e as libc::c_int);
+            gtk_text_buffer_apply_tag_by_name(buf, ctag.as_ptr(), &s_iter, &e_iter);
+        }
+    }
+}
+
+unsafe fn update_line_numbers(tv: *mut GtkWidget, src: &str, error_lines: &[usize]) {
+    let line_count = src.bytes().filter(|&b| b == b'\n').count() + 1;
+    let mut text = String::with_capacity(line_count * 5);
+    for n in 1..=line_count {
+        if n > 1 {
+            text.push('\n');
+        }
+        text.push_str(&n.to_string());
+    }
+    set_text_view_text(tv, &text);
+    if !error_lines.is_empty() {
+        let buf = gtk_text_view_get_buffer(tv);
+        let ctag = cstr("err_line");
+        let mut s_iter = GtkTextIter::default();
+        let mut e_iter = GtkTextIter::default();
+        for &ln in error_lines {
+            if let Some((s, e)) = line_char_range(&text, ln) {
+                gtk_text_buffer_get_iter_at_offset(buf, &mut s_iter, s as libc::c_int);
+                gtk_text_buffer_get_iter_at_offset(buf, &mut e_iter, e as libc::c_int);
+                gtk_text_buffer_apply_tag_by_name(buf, ctag.as_ptr(), &s_iter, &e_iter);
+            }
+        }
+    }
 }
 
 unsafe fn apply_syntax_highlighting(buf: *mut GtkTextBuffer) {
@@ -685,12 +820,19 @@ unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gp
     with_app_mut(|app| {
         let src = get_text_view_text(app.main_win.editor_tv);
         let res = crate::assembler::assemble(&src);
+        let err_lines: Vec<usize> = res.errors.iter().map(|e| e.line).collect();
+        update_line_numbers(app.main_win.line_num_tv, &src, &err_lines);
         if res.ok {
             set_label_text(
                 app.main_win.status_lbl,
                 &format!("Live Check: OK ({} bytes) | Ready", res.binary.len()),
             );
+            set_text_view_text(
+                app.main_win.output_tv,
+                &format!("Live Check: OK ({} bytes). Ready to compile/emulate.\n", res.binary.len()),
+            );
         } else if let Some(first) = res.errors.first() {
+            apply_error_highlights(buf, &src, &err_lines);
             set_label_text(
                 app.main_win.status_lbl,
                 &format!(
@@ -710,4 +852,19 @@ unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gp
             set_text_view_text(app.main_win.output_tv, &diag);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::line_char_range;
+
+    #[test]
+    fn line_char_range_finds_trimmed_span() {
+        let src = "org 100h\n  mov ax, bad_sym\nhlt\n";
+        assert_eq!(line_char_range(src, 1), Some((0, 8)));
+        assert_eq!(line_char_range(src, 2), Some((11, 26)));
+        assert_eq!(line_char_range(src, 3), Some((27, 30)));
+        assert_eq!(line_char_range(src, 0), None);
+        assert_eq!(line_char_range(src, 9), None);
+    }
 }

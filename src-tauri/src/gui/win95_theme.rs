@@ -13,6 +13,18 @@ const WIN95_CSS: &str = r#"
     font-size: 11px;
     box-shadow: none;
     text-shadow: none;
+    caret-color: #000000;
+    -gtk-secondary-caret-color: #000080;
+}
+
+selection,
+entry selection,
+textview text selection,
+label selection,
+treeview.view:selected,
+treeview.view:selected:focus {
+    background-color: #000080;
+    color: #FFFFFF;
 }
 
 window, .background {
@@ -161,6 +173,7 @@ menu > menuitem:hover {
 entry {
     background-color: #FFFFFF;
     color: #000000;
+    caret-color: #000000;
     border-top: 2px solid #808080;
     border-left: 2px solid #808080;
     border-right: 2px solid #FFFFFF;
@@ -174,6 +187,14 @@ entry {
 textview, textview text {
     background-color: #FFFFFF;
     color: #000000;
+    caret-color: #000000;
+    font-family: "DejaVu Sans Mono", "Courier New", monospace;
+    font-size: 12px;
+}
+
+.win95-gutter, .win95-gutter text {
+    background-color: #E8E8E4;
+    color: #555555;
     font-family: "DejaVu Sans Mono", "Courier New", monospace;
     font-size: 12px;
 }
