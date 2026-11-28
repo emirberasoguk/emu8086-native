@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = [
+    "src-tauri",
+    "crates/emu8086-lsp",
+]
+exclude = ["spikes/rune-demos"]
+
+[workspace.package]
+version = "4.8.0"
+edition = "2021"
+license = "MIT"
