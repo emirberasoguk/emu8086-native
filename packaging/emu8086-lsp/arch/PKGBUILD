@@ -1,0 +1,30 @@
+pkgname=emu8086-lsp
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Language Server Protocol implementation for 8086 / emu8086 assembly"
+arch=('x86_64' 'aarch64')
+url="https://github.com/1jehuang/emu8086-replica"
+license=('MIT')
+depends=('gcc-libs')
+makedepends=('cargo')
+source=()
+sha256sums=()
+
+_repo_root="${startdir}/../../.."
+
+prepare() {
+  cd "${_repo_root}"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "${_repo_root}"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p emu8086-lsp
+}
+
+package() {
+  install -Dm755 "${_repo_root}/target/release/emu8086-lsp" "${pkgdir}/usr/bin/emu8086-lsp"
+}
