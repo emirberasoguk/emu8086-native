@@ -1,8 +1,10 @@
 //! Win95 8086 source code editor with left line-number gutter, syntax highlighting,
 //! deferred live diagnostics (suppressed on the active cursor line), and New Template chooser.
 
-use crate::theme::{WIN95_BLACK, WIN95_FACE, WIN95_NAVY, WIN95_SHADOW, WIN95_WHITE};
-use eframe::egui::{self, text::LayoutJob, Color32, FontId, Stroke, TextFormat};
+use crate::theme::{
+    win95_sunken_frame, WIN95_BLACK, WIN95_FACE, WIN95_NAVY, WIN95_SHADOW, WIN95_WHITE,
+};
+use eframe::egui::{self, text::LayoutJob, Color32, FontId, Pos2, Stroke, TextFormat};
 use std::collections::HashSet;
 
 pub const DEFAULT_SOURCE: &str = r#"name "hello"
@@ -104,7 +106,8 @@ const INSTRUCTIONS_8086: &[&str] = &[
 
 pub fn build_syntax_layout_job(src: &str, error_lines: &HashSet<usize>) -> LayoutJob {
     let mut job = LayoutJob::default();
-    let font = FontId::monospace(13.0);
+    let font = FontId::monospace(12.5);
+    let total_lines = src.split('\n').count();
 
     for (line_idx, raw_line) in src.split('\n').enumerate() {
         let ln = line_idx + 1;
@@ -115,7 +118,7 @@ pub fn build_syntax_layout_job(src: &str, error_lines: &HashSet<usize>) -> Layou
             Color32::TRANSPARENT
         };
         let underline = if is_err {
-            Stroke::new(1.4, Color32::from_rgb(0xCC, 0x00, 0x00))
+            Stroke::new(1.4_f32, Color32::from_rgb(0xCC, 0x00, 0x00))
         } else {
             Stroke::NONE
         };
@@ -189,7 +192,7 @@ pub fn build_syntax_layout_job(src: &str, error_lines: &HashSet<usize>) -> Layou
             job.append(&raw_line[byte_start..byte_end], 0.0, make_fmt(WIN95_BLACK));
         }
 
-        if line_idx + 1 < src.split('\n').count() {
+        if line_idx + 1 < total_lines {
             job.append(
                 "\n",
                 0.0,
@@ -234,82 +237,96 @@ pub fn show_source_editor(
     let mut cursor_line = 1usize;
     let mut cursor_word = String::new();
 
-    egui::Frame::NONE
-        .fill(WIN95_WHITE)
-        .stroke(Stroke::new(1.5, WIN95_SHADOW))
-        .show(ui, |ui| {
-            egui::ScrollArea::both()
-                .id_salt("main_editor_scroll")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.horizontal_top(|ui| {
-                        // Left Win95 line-number gutter
-                        let line_count = source.bytes().filter(|&b| b == b'\n').count() + 1;
-                        let mut gutter_job = LayoutJob::default();
-                        let font = FontId::monospace(13.0);
-                        for ln in 1..=line_count {
-                            let is_err = visible_error_lines.contains(&ln);
-                            let fmt = TextFormat {
-                                font_id: font.clone(),
-                                color: if is_err {
-                                    Color32::from_rgb(0xCC, 0x00, 0x00)
-                                } else {
-                                    Color32::from_rgb(0x40, 0x40, 0x40)
-                                },
-                                background: if is_err {
-                                    Color32::from_rgb(0xFF, 0xE4, 0xE4)
-                                } else {
-                                    WIN95_FACE
-                                },
-                                ..Default::default()
-                            };
-                            if ln < line_count {
-                                gutter_job.append(&format!("{:>3} \n", ln), 0.0, fmt);
+    win95_sunken_frame(ui, WIN95_WHITE, |ui| {
+        egui::ScrollArea::both()
+            .id_salt("main_editor_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.horizontal_top(|ui| {
+                    // Left Win95 line-number gutter
+                    let line_count = source.bytes().filter(|&b| b == b'\n').count() + 1;
+                    let mut gutter_job = LayoutJob::default();
+                    let font = FontId::monospace(12.5);
+                    for ln in 1..=line_count {
+                        let is_err = visible_error_lines.contains(&ln);
+                        let fmt = TextFormat {
+                            font_id: font.clone(),
+                            color: if is_err {
+                                Color32::from_rgb(0xCC, 0x00, 0x00)
                             } else {
-                                gutter_job.append(&format!("{:>3} ", ln), 0.0, fmt);
-                            }
-                        }
-                        egui::Frame::NONE
-                            .fill(WIN95_FACE)
-                            .inner_margin(egui::Margin {
-                                left: 4,
-                                right: 4,
-                                top: 2,
-                                bottom: 2,
-                            })
-                            .show(ui, |ui| {
-                                ui.add(egui::Label::new(gutter_job).selectable(false));
-                            });
-
-                        // Right: Syntax-highlighted TextEdit
-                        let err_clone = visible_error_lines.clone();
-                        let mut layouter =
-                            move |ui: &egui::Ui, text: &str, _wrap_width: f32| {
-                                let job = build_syntax_layout_job(text, &err_clone);
-                                ui.fonts(|f| f.layout_job(job))
-                            };
-
-                        let output = egui::TextEdit::multiline(source)
-                            .id_salt("main_code_textedit")
-                            .font(FontId::monospace(13.0))
-                            .code_editor()
-                            .frame(false)
-                            .desired_width(f32::INFINITY)
-                            .desired_rows(26)
-                            .layouter(&mut layouter)
-                            .show(ui);
-
-                        changed = output.response.changed();
-                        if let Some(range) = output.cursor_range {
-                            let cidx = range.primary.ccursor.index;
-                            cursor_line = line_for_char_index(source, cidx);
-                            cursor_word = word_at_char_index(source, cidx);
+                                Color32::from_rgb(0x40, 0x40, 0x40)
+                            },
+                            background: if is_err {
+                                Color32::from_rgb(0xFF, 0xE4, 0xE4)
+                            } else {
+                                WIN95_FACE
+                            },
+                            ..Default::default()
+                        };
+                        if ln < line_count {
+                            gutter_job.append(&format!("{:>3} \n", ln), 0.0, fmt);
                         } else {
-                            cursor_line = 0;
+                            gutter_job.append(&format!("{:>3} ", ln), 0.0, fmt);
                         }
-                    });
+                    }
+                    let gutter_resp = egui::Frame::NONE
+                        .fill(WIN95_FACE)
+                        .inner_margin(egui::Margin {
+                            left: 4,
+                            right: 4,
+                            top: 2,
+                            bottom: 2,
+                        })
+                        .show(ui, |ui| {
+                            ui.add(egui::Label::new(gutter_job).selectable(false));
+                        });
+
+                    // Crisp 1px #808080 vertical divider between gutter and code
+                    let gr = gutter_resp.response.rect;
+                    ui.painter().line_segment(
+                        [Pos2::new(gr.max.x, gr.min.y), Pos2::new(gr.max.x, gr.max.y)],
+                        Stroke::new(1.0_f32, WIN95_SHADOW),
+                    );
+
+                    // Right: Syntax-highlighted TextEdit (exact same FontId & vertical margin)
+                    let err_clone = visible_error_lines.clone();
+                    let mut layouter = move |ui: &egui::Ui, text: &str, _wrap_width: f32| {
+                        let job = build_syntax_layout_job(text, &err_clone);
+                        ui.fonts(|f| f.layout_job(job))
+                    };
+
+                    let output = egui::Frame::NONE
+                        .inner_margin(egui::Margin {
+                            left: 4,
+                            right: 2,
+                            top: 2,
+                            bottom: 2,
+                        })
+                        .show(ui, |ui| {
+                            egui::TextEdit::multiline(source)
+                                .id_salt("main_code_textedit")
+                                .font(FontId::monospace(12.5))
+                                .code_editor()
+                                .frame(false)
+                                .margin(egui::Margin::ZERO)
+                                .desired_width(f32::INFINITY)
+                                .desired_rows(26)
+                                .layouter(&mut layouter)
+                                .show(ui)
+                        })
+                        .inner;
+
+                    changed = output.response.changed();
+                    if let Some(range) = output.cursor_range {
+                        let cidx = range.primary.ccursor.index;
+                        cursor_line = line_for_char_index(source, cidx);
+                        cursor_word = word_at_char_index(source, cidx);
+                    } else {
+                        cursor_line = 0;
+                    }
                 });
-        });
+            });
+    });
 
     (changed, cursor_line, cursor_word)
 }
@@ -368,38 +385,50 @@ pub fn render_help_doc_rich(ui: &mut egui::Ui, text: &str) {
     let mut job = LayoutJob::default();
     let font = FontId::monospace(12.5);
     for (i, line) in text.split('\n').enumerate() {
-        let fmt = if line.starts_with("# ") {
-            TextFormat {
-                font_id: FontId::proportional(15.0),
-                color: WIN95_NAVY,
-                ..Default::default()
-            }
-        } else if line.starts_with("## ") {
-            TextFormat {
-                font_id: FontId::proportional(13.0),
-                color: Color32::from_rgb(0x80, 0x00, 0x00),
-                ..Default::default()
-            }
+        let (display_line, fmt) = if let Some(h1) = line.strip_prefix("# ") {
+            (
+                h1,
+                TextFormat {
+                    font_id: FontId::proportional(15.0),
+                    color: WIN95_NAVY,
+                    ..Default::default()
+                },
+            )
+        } else if let Some(h2) = line.strip_prefix("## ") {
+            (
+                h2,
+                TextFormat {
+                    font_id: FontId::proportional(13.0),
+                    color: Color32::from_rgb(0x80, 0x00, 0x00),
+                    ..Default::default()
+                },
+            )
         } else if line.starts_with("  ") && !line.trim().is_empty() {
-            TextFormat {
-                font_id: font.clone(),
-                color: Color32::from_rgb(0x00, 0x00, 0xAA),
-                background: Color32::from_rgb(0xF2, 0xF2, 0xEC),
-                ..Default::default()
-            }
+            (
+                line,
+                TextFormat {
+                    font_id: font.clone(),
+                    color: Color32::from_rgb(0x00, 0x00, 0xAA),
+                    background: Color32::from_rgb(0xF2, 0xF2, 0xEC),
+                    ..Default::default()
+                },
+            )
         } else {
-            TextFormat {
-                font_id: font.clone(),
-                color: WIN95_BLACK,
-                ..Default::default()
-            }
+            (
+                line,
+                TextFormat {
+                    font_id: font.clone(),
+                    color: WIN95_BLACK,
+                    ..Default::default()
+                },
+            )
         };
         if i > 0 {
             job.append("\n", 0.0, TextFormat { font_id: font.clone(), ..Default::default() });
         }
-        job.append(line, 0.0, fmt);
+        job.append(display_line, 0.0, fmt);
     }
-    ui.add(egui::Label::new(job).selectable(true));
+    ui.add(egui::Label::new(job).selectable(true).wrap());
 }
 
 #[cfg(test)]

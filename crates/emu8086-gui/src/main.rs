@@ -23,7 +23,7 @@ use emu8086_core::devices::{parse_start_directives, DeviceManager, VirtualDevice
 use emu8086_core::types::{AssemblerResult, CpuStatus};
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
-use theme::{apply_win95_theme, icon_button, Win95Icon};
+use theme::{apply_win95_theme, icon_button, win95_status_bar, win95_sunken_frame, Win95Icon};
 use tools::{show_tools_and_devices, ToolsState};
 
 struct Emu8086App {
@@ -232,10 +232,27 @@ impl eframe::App for Emu8086App {
             ctx.request_repaint_after(interval);
         }
 
-        // F1 global context help
+        // Global IDE shortcuts (F1 Help, F5 Compile & Emulate, Ctrl+N/O/S)
         if ctx.input(|i| i.key_pressed(egui::Key::F1)) {
             let q = self.cursor_word.clone();
             self.tools.open_help_with_query(&q);
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::F5)) {
+            self.compile_current(true);
+        }
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::N)) {
+            self.show_new_template = true;
+        }
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) {
+            let target = self.current_file.clone().or_else(|| {
+                rfd::FileDialog::new().set_file_name("program.asm").save_file()
+            });
+            if let Some(path) = target {
+                if std::fs::write(&path, &self.source).is_ok() {
+                    self.status_line = format!("Saved: {}", path.display());
+                    self.current_file = Some(path);
+                }
+            }
         }
 
         // Top Menu Bar + Win95 Toolbar
@@ -415,12 +432,13 @@ impl eframe::App for Emu8086App {
 
         // Bottom Compiler Output + Status Bar
         egui::TopBottomPanel::bottom("bottom_panel").show(ctx, |ui| {
-            egui::Frame::NONE
-                .fill(theme::WIN95_WHITE)
-                .stroke(egui::Stroke::new(1.0, theme::WIN95_SHADOW))
-                .inner_margin(egui::Margin::same(4))
-                .show(ui, |ui| {
-                    egui::ScrollArea::vertical().max_height(88.0).show(ui, |ui| {
+            win95_sunken_frame(ui, theme::WIN95_WHITE, |ui| {
+                ui.set_height(92.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("compiler_output_scroll")
+                    .max_height(92.0)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
                         ui.add(
                             egui::TextEdit::multiline(&mut self.output_log.as_str())
                                 .font(FontId::monospace(12.0))
@@ -428,11 +446,9 @@ impl eframe::App for Emu8086App {
                                 .frame(false),
                         );
                     });
-                });
-            ui.add_space(2.0);
-            ui.horizontal(|ui| {
-                ui.label(&self.status_line);
             });
+            ui.add_space(2.0);
+            win95_status_bar(ui, &self.status_line);
         });
 
         // Center: Source Code Editor (left line numbers + syntax highlight + deferred error underlines)

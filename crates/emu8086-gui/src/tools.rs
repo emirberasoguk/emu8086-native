@@ -4,7 +4,10 @@
 use crate::editor::render_help_doc_rich;
 use crate::eval::{eval_expr, format_bin16_grouped, parse_number};
 use crate::help_data::{filter_help_topics, HelpCategory, HELP_TOPICS};
-use crate::theme::{WIN95_BLACK, WIN95_FACE, WIN95_NAVY, WIN95_SHADOW, WIN95_WHITE};
+use crate::theme::{
+    win95_status_bar, win95_sunken_frame, WIN95_BLACK, WIN95_FACE, WIN95_NAVY, WIN95_SHADOW,
+    WIN95_WHITE,
+};
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, Stroke, Vec2};
 use emu8086_core::devices::DeviceManager;
 
@@ -104,25 +107,31 @@ pub fn show_tools_and_devices(
                         } else {
                             format!("0x{:02X} (non-printable)", b)
                         };
-                        egui::Grid::new("calc_grid").num_columns(2).striped(true).show(ui, |ui| {
-                            ui.label("Decimal (64-bit):");
-                            ui.monospace(val.to_string());
-                            ui.end_row();
-                            ui.label("Signed / Unsigned 16-bit:");
-                            ui.monospace(format!("{}  /  {}", i16v, u16v));
-                            ui.end_row();
-                            ui.label("Hexadecimal:");
-                            ui.monospace(format!("0x{:04X}  ({:04X}h)", u16v, u16v));
-                            ui.end_row();
-                            ui.label("Binary (16-bit):");
-                            ui.monospace(format!("{}b", format_bin16_grouped(u16v)));
-                            ui.end_row();
-                            ui.label("Octal:");
-                            ui.monospace(format!("{:06o}o", u16v));
-                            ui.end_row();
-                            ui.label("Low Byte ASCII:");
-                            ui.monospace(asc);
-                            ui.end_row();
+                        win95_sunken_frame(ui, WIN95_WHITE, |ui| {
+                            egui::Grid::new("calc_grid")
+                                .num_columns(2)
+                                .striped(true)
+                                .spacing([12.0, 4.0])
+                                .show(ui, |ui| {
+                                    ui.label("Decimal (64-bit):");
+                                    ui.monospace(val.to_string());
+                                    ui.end_row();
+                                    ui.label("Signed / Unsigned 16-bit:");
+                                    ui.monospace(format!("{}  /  {}", i16v, u16v));
+                                    ui.end_row();
+                                    ui.label("Hexadecimal:");
+                                    ui.monospace(format!("0x{:04X}  ({:04X}h)", u16v, u16v));
+                                    ui.end_row();
+                                    ui.label("Binary (16-bit):");
+                                    ui.monospace(format!("{}b", format_bin16_grouped(u16v)));
+                                    ui.end_row();
+                                    ui.label("Octal:");
+                                    ui.monospace(format!("{:06o}o", u16v));
+                                    ui.end_row();
+                                    ui.label("Low Byte ASCII:");
+                                    ui.monospace(asc);
+                                    ui.end_row();
+                                });
                         });
                     }
                     Err(e) => {
@@ -149,12 +158,18 @@ pub fn show_tools_and_devices(
                 ui.separator();
                 if let Some(val) = parse_number(&tools.conv_input) {
                     let u16v = (val & 0xFFFF) as u16;
-                    egui::Grid::new("conv_grid").num_columns(2).striped(true).show(ui, |ui| {
-                        ui.label("Decimal:"); ui.monospace(format!("{}", val)); ui.end_row();
-                        ui.label("Signed 16-bit:"); ui.monospace(format!("{}", u16v as i16)); ui.end_row();
-                        ui.label("Hex:"); ui.monospace(format!("{:04X}h  (0x{:04X})", u16v, u16v)); ui.end_row();
-                        ui.label("Binary:"); ui.monospace(format!("{}b", format_bin16_grouped(u16v))); ui.end_row();
-                        ui.label("Octal:"); ui.monospace(format!("{:o}o", u16v)); ui.end_row();
+                    win95_sunken_frame(ui, WIN95_WHITE, |ui| {
+                        egui::Grid::new("conv_grid")
+                            .num_columns(2)
+                            .striped(true)
+                            .spacing([12.0, 4.0])
+                            .show(ui, |ui| {
+                                ui.label("Decimal:"); ui.monospace(format!("{}", val)); ui.end_row();
+                                ui.label("Signed 16-bit:"); ui.monospace(format!("{}", u16v as i16)); ui.end_row();
+                                ui.label("Hex:"); ui.monospace(format!("{:04X}h  (0x{:04X})", u16v, u16v)); ui.end_row();
+                                ui.label("Binary:"); ui.monospace(format!("{}b", format_bin16_grouped(u16v))); ui.end_row();
+                                ui.label("Octal:"); ui.monospace(format!("{:o}o", u16v)); ui.end_row();
+                            });
                     });
                 } else {
                     ui.colored_label(Color32::from_rgb(0xB0, 0x00, 0x00), "Invalid number");
@@ -166,39 +181,67 @@ pub fn show_tools_and_devices(
     if tools.show_ascii {
         egui::Window::new("ASCII Codes (IBM PC CP437)")
             .open(&mut tools.show_ascii)
-            .default_width(560.0)
-            .default_height(430.0)
+            .default_size([550.0, 470.0])
             .show(ctx, |ui| {
                 let b = tools.ascii_selected;
                 let ch_disp = cp437_unicode(b);
-                ui.horizontal(|ui| {
-                    ui.strong(format!(
+                win95_status_bar(
+                    ui,
+                    &format!(
                         "Selected: '{}'  |  Dec: {}  |  Hex: {:02X}h  |  Bin: {:08b}b  |  Oct: {:03o}o",
                         ch_disp, b, b, b, b
-                    ));
-                });
-                ui.separator();
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    egui::Grid::new("ascii_grid").spacing([2.0, 2.0]).show(ui, |ui| {
-                        for row in 0..16u8 {
-                            for col in 0..16u8 {
-                                let code = row * 16 + col;
-                                let selected = tools.ascii_selected == code;
-                                let lbl = format!("{:02X} {}", code, cp437_unicode(code));
-                                let btn = egui::Button::new(
-                                    egui::RichText::new(lbl).monospace().size(11.0).color(
-                                        if selected { WIN95_WHITE } else { WIN95_BLACK },
-                                    ),
-                                )
-                                .fill(if selected { WIN95_NAVY } else { WIN95_WHITE })
-                                .min_size(Vec2::new(32.0, 20.0));
-                                if ui.add(btn).clicked() {
-                                    tools.ascii_selected = code;
+                    ),
+                );
+                ui.add_space(4.0);
+                win95_sunken_frame(ui, WIN95_WHITE, |ui| {
+                    egui::ScrollArea::both()
+                        .id_salt("ascii_table_scroll")
+                        .max_height(390.0)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            egui::Grid::new("ascii_grid").spacing([2.0, 2.0]).show(ui, |ui| {
+                                for row in 0..16u8 {
+                                    for col in 0..16u8 {
+                                        let code = row * 16 + col;
+                                        let selected = tools.ascii_selected == code;
+                                        let lbl = format!("{:02X} {}", code, cp437_unicode(code));
+                                        let (rect, resp) = ui.allocate_exact_size(
+                                            Vec2::new(30.0, 22.0),
+                                            egui::Sense::click(),
+                                        );
+                                        if resp.clicked() {
+                                            tools.ascii_selected = code;
+                                        }
+                                        let p = ui.painter().with_clip_rect(rect);
+                                        p.rect_filled(
+                                            rect,
+                                            CornerRadius::ZERO,
+                                            if selected {
+                                                WIN95_NAVY
+                                            } else if resp.hovered() {
+                                                WIN95_FACE
+                                            } else {
+                                                WIN95_WHITE
+                                            },
+                                        );
+                                        p.rect_stroke(
+                                            rect,
+                                            CornerRadius::ZERO,
+                                            Stroke::new(1.0_f32, WIN95_SHADOW),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        p.text(
+                                            rect.center(),
+                                            egui::Align2::CENTER_CENTER,
+                                            lbl,
+                                            FontId::monospace(10.5),
+                                            if selected { WIN95_WHITE } else { WIN95_BLACK },
+                                        );
+                                    }
+                                    ui.end_row();
                                 }
-                            }
-                            ui.end_row();
-                        }
-                    });
+                            });
+                        });
                 });
             });
     }
@@ -207,10 +250,9 @@ pub fn show_tools_and_devices(
     if tools.show_help {
         egui::Window::new("emu8086 Help & 8086 Reference")
             .open(&mut tools.show_help)
-            .default_width(820.0)
-            .default_height(520.0)
+            .default_size([840.0, 560.0])
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label("Search:");
                     if ui
                         .add(
@@ -254,65 +296,101 @@ pub fn show_tools_and_devices(
                     tools.help_sel = 0;
                 }
 
-                ui.columns(2, |cols| {
-                    // Left: Topic list
-                    egui::Frame::NONE
-                        .fill(WIN95_WHITE)
-                        .stroke(Stroke::new(1.0, WIN95_SHADOW))
-                        .show(&mut cols[0], |ui| {
+                let body_h = 440.0;
+                ui.horizontal_top(|ui| {
+                    // Left: Fixed 255px Topic List
+                    ui.allocate_ui(Vec2::new(255.0, body_h), |ui| {
+                        ui.set_width(255.0);
+                        win95_sunken_frame(ui, WIN95_WHITE, |ui| {
                             egui::ScrollArea::vertical()
                                 .id_salt("help_list_scroll")
-                                .max_height(430.0)
+                                .max_height(body_h - 6.0)
+                                .auto_shrink([false, false])
                                 .show(ui, |ui| {
+                                    let row_w = ui.available_width().max(230.0);
                                     for (row, &idx) in filtered.iter().enumerate() {
                                         let t = &HELP_TOPICS[idx];
                                         let sel = row == tools.help_sel;
                                         let txt = format!("[{}] {}", t.category.tag(), t.title);
-                                        let resp = ui.selectable_label(sel, txt);
+                                        let (rect, resp) = ui.allocate_exact_size(
+                                            Vec2::new(row_w, 20.0),
+                                            egui::Sense::click(),
+                                        );
                                         if resp.clicked() {
                                             tools.help_sel = row;
                                         }
+                                        let p = ui.painter().with_clip_rect(rect);
+                                        if sel {
+                                            p.rect_filled(rect, CornerRadius::ZERO, WIN95_NAVY);
+                                        } else if resp.hovered() {
+                                            p.rect_filled(rect, CornerRadius::ZERO, WIN95_FACE);
+                                        }
+                                        p.text(
+                                            Pos2::new(rect.min.x + 5.0, rect.center().y),
+                                            egui::Align2::LEFT_CENTER,
+                                            txt,
+                                            FontId::proportional(11.5),
+                                            if sel { WIN95_WHITE } else { WIN95_BLACK },
+                                        );
                                     }
                                 });
                         });
+                    });
 
-                    // Right: Rich formatted document
-                    egui::Frame::NONE
-                        .fill(WIN95_WHITE)
-                        .stroke(Stroke::new(1.0, WIN95_SHADOW))
-                        .inner_margin(egui::Margin::same(8))
-                        .show(&mut cols[1], |ui| {
+                    // Right: Remaining Width Document Pane
+                    let doc_w = ui.available_width().max(320.0);
+                    ui.allocate_ui(Vec2::new(doc_w, body_h), |ui| {
+                        win95_sunken_frame(ui, WIN95_WHITE, |ui| {
                             if let Some(&idx) = filtered.get(tools.help_sel) {
                                 let t = &HELP_TOPICS[idx];
                                 egui::ScrollArea::vertical()
                                     .id_salt("help_doc_scroll")
-                                    .max_height(390.0)
+                                    .max_height(body_h - 56.0)
+                                    .auto_shrink([false, false])
                                     .show(ui, |ui| {
-                                        let mut full = String::from(t.body);
-                                        if let Some(ex) = t.example {
-                                            full.push_str("\n\n## Runnable Example\n");
-                                            for line in ex.lines() {
-                                                full.push_str("  ");
-                                                full.push_str(line);
-                                                full.push('\n');
-                                            }
-                                        }
-                                        render_help_doc_rich(ui, &full);
+                                        egui::Frame::NONE
+                                            .inner_margin(egui::Margin::same(6))
+                                            .show(ui, |ui| {
+                                                let mut full = String::from(t.body);
+                                                if let Some(ex) = t.example {
+                                                    full.push_str("\n\n## Runnable Example\n");
+                                                    for line in ex.lines() {
+                                                        full.push_str("  ");
+                                                        full.push_str(line);
+                                                        full.push('\n');
+                                                    }
+                                                }
+                                                render_help_doc_rich(ui, &full);
+                                            });
                                     });
                                 ui.add_space(4.0);
-                                if let Some(ex) = t.example {
-                                    if ui
-                                        .button("Load Example in Editor")
-                                        .on_hover_text("Copy this topic's runnable 8086 example into the editor")
-                                        .clicked()
-                                    {
-                                        loaded_example = Some((t.title, ex));
+                                ui.horizontal(|ui| {
+                                    if let Some(ex) = t.example {
+                                        if ui
+                                            .button("Load Example in Editor")
+                                            .on_hover_text(
+                                                "Copy this topic's runnable 8086 example into the editor",
+                                            )
+                                            .clicked()
+                                        {
+                                            loaded_example = Some((t.title, ex));
+                                        }
                                     }
-                                }
+                                });
+                                ui.add_space(2.0);
+                                win95_status_bar(
+                                    ui,
+                                    &format!(
+                                        "Topic: {} ({} matches)",
+                                        t.title,
+                                        filtered.len()
+                                    ),
+                                );
                             } else {
                                 ui.label("No matching help topics found.");
                             }
                         });
+                    });
                 });
             });
     }
@@ -372,7 +450,7 @@ fn show_virtual_devices(ctx: &egui::Context, tools: &mut ToolsState, devices: &D
                 p.rect_filled(rect, CornerRadius::ZERO, Color32::from_rgb(0x30, 0x30, 0x30));
                 let dirs = ["N", "E", "S", "W"];
                 for (d, name) in dirs.iter().enumerate() {
-                    let x = rect.min.x + 28.0 + (d as f32) * 62.0;
+                    let x = rect.min.x + 37.0 + (d as f32) * 62.0;
                     p.text(
                         Pos2::new(x, rect.min.y + 12.0),
                         egui::Align2::CENTER_CENTER,
@@ -408,10 +486,10 @@ fn show_virtual_devices(ctx: &egui::Context, tools: &mut ToolsState, devices: &D
                 let p = ui.painter();
                 let c = rect.center();
                 p.circle_filled(c, 64.0, WIN95_FACE);
-                p.circle_stroke(c, 64.0, Stroke::new(2.0, WIN95_BLACK));
+                p.circle_stroke(c, 64.0_f32, Stroke::new(2.0_f32, WIN95_BLACK));
                 let rad = angle_deg.to_radians();
                 let tip = Pos2::new(c.x + rad.cos() * 52.0, c.y + rad.sin() * 52.0);
-                p.line_segment([c, tip], Stroke::new(3.0, Color32::from_rgb(0xCC, 0x10, 0x10)));
+                p.line_segment([c, tip], Stroke::new(3.0_f32, Color32::from_rgb(0xCC, 0x10, 0x10)));
                 p.circle_filled(c, 5.0, WIN95_BLACK);
                 ui.monospace(format!(
                     "Angle: {:.1} deg  |  Coils: {:04b}b  |  Steps: {}",
@@ -427,11 +505,37 @@ fn show_virtual_devices(ctx: &egui::Context, tools: &mut ToolsState, devices: &D
             .show(ctx, |ui| {
                 let temp = devices.thermometer.temperature;
                 let heater = devices.thermometer.is_flame;
-                ui.heading(format!("{} °C", temp));
-                ui.colored_label(
-                    if heater { Color32::from_rgb(0xCC, 0x18, 0x18) } else { Color32::DARK_GRAY },
-                    if heater { "Heater: ON (Port 127 = 1)" } else { "Heater: OFF (Port 127 = 0)" },
-                );
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(64.0, 150.0), egui::Sense::hover());
+                    let p = ui.painter().with_clip_rect(rect);
+                    let tube = Rect::from_min_max(
+                        Pos2::new(rect.center().x - 7.0, rect.min.y + 8.0),
+                        Pos2::new(rect.center().x + 7.0, rect.max.y - 24.0),
+                    );
+                    p.rect_filled(tube, CornerRadius::same(4), WIN95_WHITE);
+                    p.rect_stroke(tube, CornerRadius::same(4), Stroke::new(1.0_f32, WIN95_BLACK), egui::StrokeKind::Inside);
+                    let frac = ((temp as f32).clamp(0.0, 150.0)) / 150.0;
+                    let fill_h = tube.height() * frac;
+                    let merc = Rect::from_min_max(
+                        Pos2::new(tube.min.x + 2.0, tube.max.y - fill_h),
+                        Pos2::new(tube.max.x - 2.0, tube.max.y),
+                    );
+                    p.rect_filled(merc, CornerRadius::ZERO, Color32::from_rgb(0xD8, 0x18, 0x18));
+                    let bulb = Pos2::new(rect.center().x, rect.max.y - 16.0);
+                    p.circle_filled(bulb, 13.0, Color32::from_rgb(0xD8, 0x18, 0x18));
+                    p.circle_stroke(bulb, 13.0_f32, Stroke::new(1.0_f32, WIN95_BLACK));
+                    ui.vertical(|ui| {
+                        ui.add_space(16.0);
+                        ui.heading(format!("{} °C", temp));
+                        ui.add_space(8.0);
+                        ui.colored_label(
+                            if heater { Color32::from_rgb(0xCC, 0x18, 0x18) } else { Color32::DARK_GRAY },
+                            if heater { "Heater: ON (Flame)" } else { "Heater: OFF" },
+                        );
+                        ui.label("Port 125: Read °C");
+                        ui.label("Port 127: 1=On, 0=Off");
+                    });
+                });
             });
     }
 
@@ -441,27 +545,49 @@ fn show_virtual_devices(ctx: &egui::Context, tools: &mut ToolsState, devices: &D
             .resizable(false)
             .show(ctx, |ui| {
                 ui.monospace(format!(
-                    "Pos: ({}, {})  |  Dir: {:?}",
+                    "Pos: ({}, {})  |  Heading: {}°",
                     devices.robot.robot_x,
                     devices.robot.robot_y,
                     devices.robot.direction
                 ));
-                let cell = 18.0;
-                let (rect, _) = ui.allocate_exact_size(Vec2::new(10.0 * cell, 10.0 * cell), egui::Sense::hover());
-                let p = ui.painter();
-                p.rect_filled(rect, 0.0, WIN95_WHITE);
-                for y in 0..10 {
-                    for x in 0..10 {
-                        let r = Rect::from_min_size(
-                            Pos2::new(rect.min.x + x as f32 * cell, rect.min.y + y as f32 * cell),
-                            Vec2::splat(cell),
-                        );
-                        p.rect_stroke(r, 0.0, Stroke::new(0.5, WIN95_SHADOW), egui::StrokeKind::Inside);
-                        if x == devices.robot.robot_x as usize && y == devices.robot.robot_y as usize {
-                            p.circle_filled(r.center(), 6.0, WIN95_NAVY);
+                let cols = emu8086_core::devices::ROBOT_GRID_WIDTH;
+                let rows = emu8086_core::devices::ROBOT_GRID_HEIGHT;
+                let cell = 26.0;
+                win95_sunken_frame(ui, WIN95_WHITE, |ui| {
+                    let (rect, _) = ui.allocate_exact_size(
+                        Vec2::new(cols as f32 * cell, rows as f32 * cell),
+                        egui::Sense::hover(),
+                    );
+                    let p = ui.painter().with_clip_rect(rect);
+                    p.rect_filled(rect, CornerRadius::ZERO, WIN95_WHITE);
+                    for y in 0..rows {
+                        for x in 0..cols {
+                            let r = Rect::from_min_size(
+                                Pos2::new(rect.min.x + x as f32 * cell, rect.min.y + y as f32 * cell),
+                                Vec2::splat(cell),
+                            );
+                            let obj = devices.robot.grid.get(y * cols + x).copied().unwrap_or(0);
+                            if obj == 7 {
+                                // Wall brick
+                                p.rect_filled(r.shrink(1.0), CornerRadius::ZERO, Color32::from_rgb(0x7A, 0x3E, 0x26));
+                            } else if obj == 10 {
+                                // Lamp ON
+                                p.circle_filled(r.center(), 8.0, Color32::from_rgb(0xFF, 0xDD, 0x22));
+                                p.circle_stroke(r.center(), 8.0_f32, Stroke::new(1.0_f32, Color32::from_rgb(0xAA, 0x80, 0x00)));
+                            } else if obj == 11 {
+                                // Lamp OFF
+                                p.circle_filled(r.center(), 7.0, Color32::from_rgb(0x90, 0x90, 0x90));
+                            }
+                            p.rect_stroke(r, CornerRadius::ZERO, Stroke::new(0.5_f32, WIN95_SHADOW), egui::StrokeKind::Inside);
+                            if x == devices.robot.robot_x as usize && y == devices.robot.robot_y as usize {
+                                p.circle_filled(r.center(), 9.0, WIN95_NAVY);
+                                let rad = (devices.robot.direction as f32 - 90.0).to_radians();
+                                let tip = Pos2::new(r.center().x + rad.cos() * 8.0, r.center().y + rad.sin() * 8.0);
+                                p.line_segment([r.center(), tip], Stroke::new(2.0_f32, WIN95_WHITE));
+                            }
                         }
                     }
-                }
+                });
             });
     }
 
@@ -471,12 +597,15 @@ fn show_virtual_devices(ctx: &egui::Context, tools: &mut ToolsState, devices: &D
             .default_width(360.0)
             .show(ctx, |ui| {
                 let txt = devices.printer.lines.join("\n");
-                egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
-                    ui.add(
-                        egui::TextEdit::multiline(&mut txt.as_str())
-                            .font(FontId::monospace(12.0))
-                            .desired_width(f32::INFINITY),
-                    );
+                win95_sunken_frame(ui, WIN95_WHITE, |ui| {
+                    egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut txt.as_str())
+                                .font(FontId::monospace(12.0))
+                                .desired_width(f32::INFINITY)
+                                .frame(false),
+                        );
+                    });
                 });
             });
     }
