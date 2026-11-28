@@ -42,6 +42,9 @@ pub const GTK_ORIENTATION_HORIZONTAL: c_int = 0;
 pub const GTK_ORIENTATION_VERTICAL: c_int = 1;
 pub const GTK_POLICY_AUTOMATIC: c_int = 1;
 pub const GTK_POLICY_NEVER: c_int = 2;
+pub const GTK_POLICY_EXTERNAL: c_int = 3;
+pub const GTK_JUSTIFY_RIGHT: c_int = 1;
+pub const PANGO_UNDERLINE_ERROR: c_int = 4;
 pub const GTK_WRAP_NONE: c_int = 0;
 pub const GTK_WRAP_WORD_CHAR: c_int = 3;
 pub const GTK_STYLE_PROVIDER_PRIORITY_APPLICATION: c_uint = 600;
@@ -234,6 +237,7 @@ extern "C" {
         hpolicy: c_int,
         vpolicy: c_int,
     );
+    pub fn gtk_scrolled_window_get_vadjustment(sw: *mut GtkScrolledWindow) -> *mut c_void;
 
     pub fn gtk_label_new(str_val: *const c_char) -> *mut GtkWidget;
     pub fn gtk_label_set_text(label: *mut GtkLabel, str_val: *const c_char);
@@ -258,8 +262,12 @@ extern "C" {
     pub fn gtk_text_view_new() -> *mut GtkWidget;
     pub fn gtk_text_view_get_buffer(tv: *mut GtkTextView) -> *mut GtkTextBuffer;
     pub fn gtk_text_view_set_editable(tv: *mut GtkTextView, setting: gboolean);
+    pub fn gtk_text_view_set_cursor_visible(tv: *mut GtkTextView, setting: gboolean);
     pub fn gtk_text_view_set_monospace(tv: *mut GtkTextView, monospace: gboolean);
     pub fn gtk_text_view_set_wrap_mode(tv: *mut GtkTextView, wrap_mode: c_int);
+    pub fn gtk_text_view_set_justification(tv: *mut GtkTextView, justification: c_int);
+    pub fn gtk_text_view_set_left_margin(tv: *mut GtkTextView, left_margin: c_int);
+    pub fn gtk_text_view_set_right_margin(tv: *mut GtkTextView, right_margin: c_int);
 
     pub fn gtk_text_buffer_set_text(buf: *mut GtkTextBuffer, text: *const c_char, len: c_int);
     pub fn gtk_text_buffer_get_start_iter(buf: *mut GtkTextBuffer, iter: *mut GtkTextIter);
