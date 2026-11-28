@@ -1055,8 +1055,11 @@ pub fn dispatch_bios_dos_interrupt(cpu: &mut Cpu8086, int_num: u8) -> InterruptO
 
     match int_num {
         0x00 => {
-            cpu.error_message = Some("Divide error (INT 00h)".to_string());
-            InterruptOutcome::Halt
+            cpu.error_message = Some(
+                "divide error - overflow.\nto manually process this error,\nchange address of INT 0 in interrupt vector table."
+                    .to_string(),
+            );
+            InterruptOutcome::Error
         }
         0x04 => InterruptOutcome::Continue,
         0x10 => handle_int10(cpu, ah, al),
@@ -1092,13 +1095,22 @@ pub fn dispatch_bios_dos_interrupt(cpu: &mut Cpu8086, int_num: u8) -> InterruptO
             InterruptOutcome::Continue
         }
         0x17 => {
-            if ah == 0x00 {
-                cpu.write_port8(130, al);
+            if ah > 2 || cpu.regs.dx > 2 {
+                cpu.regs.ax = (0x29u16 << 8) | (al as u16);
+            } else {
+                if ah == 0x00 {
+                    cpu.write_port8(130, al);
+                }
+                cpu.regs.ax = (0x90u16 << 8) | (al as u16);
             }
-            cpu.regs.ax = (0x90u16 << 8) | (al as u16);
             InterruptOutcome::Continue
         }
-        0x19 => InterruptOutcome::Halt,
+        0x19 => {
+            cpu.screen
+                .stdout_log
+                .push_str("program requested reboot. the emulator halted.\n");
+            InterruptOutcome::Halt
+        }
         0x1A => {
             if ah == 0x00 {
                 let dt = unix_ms_to_civil(now_millis());
@@ -1535,7 +1547,8 @@ fn handle_int21(cpu: &mut Cpu8086, ah: u8, al: u8) -> InterruptOutcome {
             if matches!(al, 0x01 | 0x06 | 0x07 | 0x08 | 0x0A) {
                 return handle_int21(cpu, al, 0);
             }
-            InterruptOutcome::Continue
+            cpu.error_message = Some(format!("wrong AL value for INT 21h/AH=0Ch: {:02X}h", al));
+            InterruptOutcome::Error
         }
         0x0E => {
             let drives = cpu.vdrive.select_drive((cpu.regs.dx & 0xFF) as u8);
@@ -1577,6 +1590,21 @@ fn handle_int21(cpu: &mut Cpu8086, ah: u8, al: u8) -> InterruptOutcome {
         0x2F => {
             cpu.regs.es = cpu.dta_segment;
             cpu.regs.bx = cpu.dta_offset;
+            InterruptOutcome::Continue
+        }
+        0x33 => {
+            match al {
+                0x00 => {
+                    cpu.regs.dx &= 0xFF00; // DL = 0 (Ctrl-Break check off)
+                    set_cf(cpu, false);
+                }
+                0x01 => {
+                    set_cf(cpu, false);
+                }
+                _ => {
+                    set_cf(cpu, false);
+                }
+            }
             InterruptOutcome::Continue
         }
         0x35 => {
@@ -1634,6 +1662,16 @@ fn handle_int21(cpu: &mut Cpu8086, ah: u8, al: u8) -> InterruptOutcome {
         }
         0x3D => {
             let path = read_asciiz(cpu, cpu.regs.ds, cpu.regs.dx, 260);
+            if path.trim().is_empty() {
+                set_cf(cpu, true);
+                cpu.regs.ax = dos_err::FILE_NOT_FOUND;
+                return InterruptOutcome::Continue;
+            }
+            if (al & 0x07) > 2 {
+                set_cf(cpu, true);
+                cpu.regs.ax = 12; // Invalid access code
+                return InterruptOutcome::Continue;
+            }
             match cpu.vdrive.open_file(&path, al) {
                 Ok(fd) => {
                     set_cf(cpu, false);
@@ -1787,8 +1825,83 @@ fn handle_int21(cpu: &mut Cpu8086, ah: u8, al: u8) -> InterruptOutcome {
             }
             InterruptOutcome::Continue
         }
-        0x48 | 0x49 | 0x4A => {
-            set_cf(cpu, false);
+        0x48 => {
+            const MEM_START: u32 = 0x2000;
+            const MEM_END: u32 = 0xA000;
+            let req = cpu.regs.bx as u32;
+            let mut cursor = MEM_START;
+            let mut max_avail: u32 = 0;
+            let mut alloc_seg: Option<u16> = None;
+
+            for &(seg, size) in &cpu.dos_mem_blocks {
+                let s = seg as u32;
+                if s > cursor {
+                    let gap = s - cursor;
+                    if gap > max_avail {
+                        max_avail = gap;
+                    }
+                    if alloc_seg.is_none() && gap >= req {
+                        alloc_seg = Some(cursor as u16);
+                    }
+                }
+                cursor = cursor.max(s.saturating_add(size as u32));
+            }
+            if MEM_END > cursor {
+                let gap = MEM_END - cursor;
+                if gap > max_avail {
+                    max_avail = gap;
+                }
+                if alloc_seg.is_none() && gap >= req {
+                    alloc_seg = Some(cursor as u16);
+                }
+            }
+
+            if let Some(seg) = alloc_seg {
+                cpu.dos_mem_blocks.push((seg, cpu.regs.bx));
+                cpu.dos_mem_blocks.sort_by_key(|&(s, _)| s);
+                set_cf(cpu, false);
+                cpu.regs.ax = seg;
+            } else {
+                set_cf(cpu, true);
+                cpu.regs.ax = 8; // Insufficient memory
+                cpu.regs.bx = max_avail.min(0xFFFF) as u16;
+            }
+            InterruptOutcome::Continue
+        }
+        0x49 => {
+            let seg = cpu.regs.es;
+            if let Some(pos) = cpu.dos_mem_blocks.iter().position(|&(s, _)| s == seg) {
+                cpu.dos_mem_blocks.remove(pos);
+                set_cf(cpu, false);
+            } else {
+                set_cf(cpu, true);
+                cpu.regs.ax = 9; // Invalid memory block address
+            }
+            InterruptOutcome::Continue
+        }
+        0x4A => {
+            const MEM_END: u32 = 0xA000;
+            let seg = cpu.regs.es;
+            let req = cpu.regs.bx as u32;
+            if let Some(idx) = cpu.dos_mem_blocks.iter().position(|&(s, _)| s == seg) {
+                let next_start = if idx + 1 < cpu.dos_mem_blocks.len() {
+                    cpu.dos_mem_blocks[idx + 1].0 as u32
+                } else {
+                    MEM_END
+                };
+                let max_avail = next_start.saturating_sub(seg as u32);
+                if req <= max_avail {
+                    cpu.dos_mem_blocks[idx].1 = cpu.regs.bx;
+                    set_cf(cpu, false);
+                } else {
+                    set_cf(cpu, true);
+                    cpu.regs.ax = 8; // Insufficient memory
+                    cpu.regs.bx = max_avail.min(0xFFFF) as u16;
+                }
+            } else {
+                set_cf(cpu, true);
+                cpu.regs.ax = 9; // Invalid memory block address
+            }
             InterruptOutcome::Continue
         }
         0x4C => {

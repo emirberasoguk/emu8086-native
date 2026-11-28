@@ -108,6 +108,7 @@ pub struct Cpu8086 {
 
     pub dta_segment: u16,
     pub dta_offset: u16,
+    pub dos_mem_blocks: Vec<(u16, u16)>,
 
     pub screen: ScreenState,
     pub mouse: MouseState,
@@ -158,6 +159,7 @@ impl Cpu8086 {
             stop_condition: StopCondition::default(),
             dta_segment: 0x0100,
             dta_offset: 0x0080,
+            dos_mem_blocks: Vec::new(),
             screen: ScreenState::default(),
             mouse: MouseState::default(),
             key_queue: VecDeque::new(),
@@ -197,6 +199,7 @@ impl Cpu8086 {
         self.step_count = 0;
         self.dta_segment = 0x0100;
         self.dta_offset = 0x0080;
+        self.dos_mem_blocks.clear();
         self.screen = ScreenState::default();
         self.mouse = MouseState::default();
         self.key_queue.clear();
