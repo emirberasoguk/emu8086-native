@@ -1243,6 +1243,18 @@ impl Cpu8086 {
             };
         }
 
+        if outcome == InterruptOutcome::Error {
+            self.status = CpuStatus::Error;
+            return StepResult {
+                executed: Some(decoded),
+                status: CpuStatus::Error,
+                changed_regs: self.diff_regs(&start_regs),
+                error: self.error_message.clone(),
+                stop_condition_matched: None,
+                watchpoint_hit: self.last_watchpoint_hit.take(),
+            };
+        }
+
         // Update stack frame visualizer metadata
         let sp_after = self.regs.sp;
         let sp_before = start_regs.sp;

@@ -28,6 +28,7 @@ pub enum InterruptOutcome {
     Continue,
     Halt,
     WaitingKey,
+    Error,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1459,11 +1460,26 @@ fn handle_int21(cpu: &mut Cpu8086, ah: u8, al: u8) -> InterruptOutcome {
         0x09 => {
             let ds = cpu.regs.ds;
             let dx = cpu.regs.dx;
-            for i in 0..65536u32 {
+            const MAX_SCAN: u32 = 2000;
+            let mut found = false;
+            let mut bytes = Vec::new();
+            for i in 0..MAX_SCAN {
                 let b = cpu.read_mem8(ds, dx.wrapping_add(i as u16));
                 if b == 0x24 {
+                    found = true;
                     break;
                 }
+                bytes.push(b);
+            }
+            if !found {
+                let phys = (((ds as u32) << 4) + (dx as u32)) & 0xFFFFF;
+                cpu.error_message = Some(format!(
+                    "INT 21h, AH=09h -\naddress: {:05X}\nbyte 24h not found after 2000 bytes.\n; correct example of INT 21h/9h:\nmov dx, offset msg\nmov ah, 9\nint 21h\nret\nmsg db \"hello world$\"",
+                    phys
+                ));
+                return InterruptOutcome::Error;
+            }
+            for b in bytes {
                 teletype_char(cpu, b, None);
             }
             cpu.regs.ax = (cpu.regs.ax & 0xFF00) | 0x24;
