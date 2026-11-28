@@ -43,7 +43,8 @@ struct Emu8086App {
     cpu: Cpu8086,
     devices: DeviceManager,
     last_asm: Option<AssemblerResult>,
-    running: bool,
+    pub running: bool,
+    pub resume_after_key: bool,
     last_step_time: Instant,
 
     emu_state: EmuWindowsState,
@@ -70,6 +71,7 @@ impl Emu8086App {
             devices: DeviceManager::new(),
             last_asm: None,
             running: false,
+            resume_after_key: false,
             last_step_time: Instant::now(),
             emu_state: EmuWindowsState::default(),
             tools: ToolsState::default(),
@@ -164,6 +166,9 @@ impl Emu8086App {
         self.devices.tick_all_once(&mut self.cpu.port_bus);
         self.activate_port_devices();
         self.emu_state.disasm_addr = format!("{:04X}:{:04X}", self.cpu.regs.cs, self.cpu.regs.ip);
+        if res.status == CpuStatus::WaitingKey {
+            self.resume_after_key = self.running;
+        }
         if matches!(
             res.status,
             CpuStatus::Halted | CpuStatus::Error | CpuStatus::WaitingKey
@@ -198,6 +203,7 @@ impl Emu8086App {
             let res = self.cpu.run_batch_with_condition(100_000, cond.as_deref());
             self.devices.tick_all_once(&mut self.cpu.port_bus);
             self.activate_port_devices();
+            self.resume_after_key = res.status == CpuStatus::WaitingKey;
             self.emu_state.disasm_addr = format!("{:04X}:{:04X}", self.cpu.regs.cs, self.cpu.regs.ip);
             if res.status == CpuStatus::Error {
                 if let Some(err) = res.error {
@@ -460,6 +466,7 @@ impl eframe::App for Emu8086App {
             }
         }
 
+        let was_waiting = self.cpu.status == CpuStatus::WaitingKey;
         let emu_act = show_emulator_windows(
             ctx,
             &mut self.emu_state,
@@ -468,6 +475,14 @@ impl eframe::App for Emu8086App {
             &self.last_compiled_source,
             self.running,
         );
+        if was_waiting && self.cpu.status != CpuStatus::WaitingKey {
+            if self.resume_after_key {
+                self.resume_after_key = false;
+                self.start_or_stop_run();
+            } else {
+                self.step_once();
+            }
+        }
         match emu_act {
             EmuAction::StepBack => {
                 self.running = false;
