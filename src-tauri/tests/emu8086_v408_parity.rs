@@ -226,3 +226,56 @@ end start
     assert_eq!(res2.status, CpuStatus::Halted);
     assert_eq!(cpu.screen.stdout_log, "Bir Harf Yaz...km");
 }
+
+#[test]
+fn parity_int21_ah0c_flush_then_wait_key_does_not_loop_forever() {
+    let src = r#"org 100h
+mov ah, 0Ch
+mov al, 01h
+int 21h
+mov bl, al
+hlt
+"#;
+    let asm = assemble(src);
+    assert!(asm.ok, "{:?}", asm.errors);
+    let mut cpu = Cpu8086::new();
+    cpu.load_program(&asm);
+    // Stale key queued BEFORE AH=0Ch must be flushed
+    cpu.push_key(b'X', 0);
+    let res1 = cpu.run_batch(100);
+    assert_eq!(res1.status, CpuStatus::WaitingKey);
+
+    // New key pressed AFTER flush must be accepted (not re-flushed!)
+    cpu.push_key(b'z', 0);
+    let res2 = cpu.run_batch(100);
+    assert_eq!(res2.status, CpuStatus::Halted);
+    assert_eq!((cpu.regs.bx & 0xFF) as u8, b'z');
+}
+
+#[test]
+fn parity_int21_ah0a_buffered_input_with_backspace() {
+    let src = r#"org 100h
+mov dx, offset buf
+mov ah, 0Ah
+int 21h
+hlt
+buf db 10, 0, 10 dup(0)
+"#;
+    let asm = assemble(src);
+    assert!(asm.ok, "{:?}", asm.errors);
+    let mut cpu = Cpu8086::new();
+    cpu.load_program(&asm);
+    assert_eq!(cpu.run_batch(50).status, CpuStatus::WaitingKey);
+
+    // Type 'a', 'b', Backspace, 'c', Enter -> buffer should hold "ac" (len 2)
+    for ch in [b'a', b'b', 0x08, b'c', 0x0D] {
+        cpu.push_key(ch, 0);
+        let _ = cpu.run_batch(50);
+    }
+    assert_eq!(cpu.status, CpuStatus::Halted);
+    let sym = asm.symbols.iter().find(|s| s.name.eq_ignore_ascii_case("buf")).unwrap();
+    assert_eq!(cpu.read_mem8(sym.segment, sym.offset + 1), 2);
+    assert_eq!(cpu.read_mem8(sym.segment, sym.offset + 2), b'a');
+    assert_eq!(cpu.read_mem8(sym.segment, sym.offset + 3), b'c');
+    assert_eq!(cpu.read_mem8(sym.segment, sym.offset + 4), 0x0D);
+}

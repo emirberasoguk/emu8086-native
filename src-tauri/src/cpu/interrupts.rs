@@ -1543,10 +1543,18 @@ fn handle_int21(cpu: &mut Cpu8086, ah: u8, al: u8) -> InterruptOutcome {
             InterruptOutcome::Continue
         }
         0x0C => {
-            cpu.clear_keys();
-            if matches!(al, 0x01 | 0x06 | 0x07 | 0x08 | 0x0A) {
-                return handle_int21(cpu, al, 0);
+            if !cpu.int21_0c_flushed {
+                cpu.clear_keys();
+                cpu.int21_0c_flushed = true;
             }
+            if matches!(al, 0x01 | 0x06 | 0x07 | 0x08 | 0x0A) {
+                let outcome = handle_int21(cpu, al, 0);
+                if outcome != InterruptOutcome::WaitingKey {
+                    cpu.int21_0c_flushed = false;
+                }
+                return outcome;
+            }
+            cpu.int21_0c_flushed = false;
             cpu.error_message = Some(format!("wrong AL value for INT 21h/AH=0Ch: {:02X}h", al));
             InterruptOutcome::Error
         }

@@ -111,6 +111,7 @@ impl Emu8086App {
 
     fn compile_current(&mut self, open_emu: bool) {
         self.running = false;
+        self.resume_after_key = false;
         let res = assemble(&self.source);
         let mut out = String::new();
         for e in &res.errors {
@@ -497,6 +498,7 @@ impl eframe::App for Emu8086App {
             EmuAction::RunToggle => self.start_or_stop_run(),
             EmuAction::Reset => {
                 self.running = false;
+                self.resume_after_key = false;
                 self.cpu.reload();
                 self.devices.reset(&mut self.cpu.port_bus, true);
                 self.emu_state.disasm_addr =
