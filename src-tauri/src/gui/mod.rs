@@ -257,6 +257,8 @@ impl NativeGuiApp {
         for ((win, _), (x, y)) in satellites.iter().zip(layout.satellites.iter()) {
             win.move_to(*x, *y);
         }
+        // Re-apply once after WM maps newly shown windows (overrides GNOME/Mutter initial centering)
+        g_timeout_add(45, on_reapply_smart_layout, std::ptr::null_mut());
     }
 
     pub unsafe fn auto_open_port_devices(&mut self) {
@@ -369,7 +371,58 @@ unsafe extern "C" fn on_run_tick(_data: gpointer) -> gboolean {
     }
 }
 
+unsafe extern "C" fn on_reapply_smart_layout(_data: gpointer) -> gboolean {
+    with_app(|app| {
+        let (screen_w, screen_h) = screen_work_area();
+        let primary_win = if app.emu_win.win.is_visible() {
+            &app.emu_win.win
+        } else {
+            &app.main_win.win
+        };
+        let primary_size = primary_win.default_size();
+
+        let mut satellites: Vec<(&win95_theme::Win95Window, (i32, i32))> = Vec::new();
+        if app.screen_win.win.is_visible() {
+            satellites.push((&app.screen_win.win, app.screen_win.win.default_size()));
+        }
+        for dev in [
+            VirtualDeviceId::LedDisplay,
+            VirtualDeviceId::TrafficLights,
+            VirtualDeviceId::StepperMotor,
+            VirtualDeviceId::Thermometer,
+            VirtualDeviceId::Robot,
+            VirtualDeviceId::Printer,
+            VirtualDeviceId::Simple,
+            VirtualDeviceId::VgaState,
+        ] {
+            if app.dev_wins.is_device_visible(dev) {
+                let w = app.dev_wins.window_for(dev);
+                satellites.push((w, w.default_size()));
+            }
+        }
+        if app.aux.stack_win.is_visible() {
+            satellites.push((&app.aux.stack_win, app.aux.stack_win.default_size()));
+        }
+        if app.aux.fpu_win.is_visible() {
+            satellites.push((&app.aux.fpu_win, app.aux.fpu_win.default_size()));
+        }
+
+        let sizes: Vec<(i32, i32)> = satellites.iter().map(|(_, s)| *s).collect();
+        let layout = compute_smart_layout(screen_w, screen_h, primary_size, &sizes);
+        primary_win.move_to(layout.primary.0, layout.primary.1);
+        for ((win, _), (x, y)) in satellites.iter().zip(layout.satellites.iter()) {
+            win.move_to(*x, *y);
+        }
+    });
+    GFALSE
+}
+
 pub fn run_native_gui() {
+    // Prefer X11/XWayland when DISPLAY is present so GTK3 gtk_window_move works reliably
+    // for multi-window non-overlapping placement (native Wayland ignores window positioning).
+    if std::env::var_os("GDK_BACKEND").is_none() && std::env::var_os("DISPLAY").is_some() {
+        std::env::set_var("GDK_BACKEND", "x11,wayland");
+    }
     unsafe {
         let mut argc = 0;
         let mut argv: *mut *mut libc::c_char = std::ptr::null_mut();
