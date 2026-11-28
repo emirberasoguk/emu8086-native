@@ -409,7 +409,13 @@ impl EmulationWindow {
                     ("Base Convertor", 11),
                 ],
             ),
-            ("Help", vec![("About emu8086", 90)]),
+            (
+                "Help",
+                vec![
+                    ("Documentation & 8086 Reference", 91),
+                    ("About emu8086", 90),
+                ],
+            ),
         ];
         for (title, items) in top_menus {
             let root = new_menu_item(title);
@@ -967,6 +973,7 @@ unsafe extern "C" fn on_emu_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
             38 => app.aux.sym_win.present(),
             39 => app.aux.list_win.present(),
             90 => app.tools.about_win.present(),
+            91 => app.help_win.win.present(),
             _ => {}
         }),
     }

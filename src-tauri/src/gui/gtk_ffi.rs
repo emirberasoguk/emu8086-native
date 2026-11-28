@@ -307,6 +307,7 @@ extern "C" {
         mark: *mut c_void,
     );
     pub fn gtk_text_iter_get_line(iter: *const GtkTextIter) -> c_int;
+    pub fn gtk_text_iter_get_offset(iter: *const GtkTextIter) -> c_int;
 
     pub fn gtk_menu_bar_new() -> *mut GtkWidget;
     pub fn gtk_menu_new() -> *mut GtkWidget;
