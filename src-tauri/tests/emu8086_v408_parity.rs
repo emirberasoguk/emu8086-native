@@ -181,3 +181,48 @@ fn parity_assembler_rejects_undefined_duplicate_and_accepts_bare_size_override()
     let bare = assemble("org 100h\nmov byte [m1], al\nmov word [m1], ax\nret\nm1 dw 1234h\n");
     assert!(bare.ok, "bare BYTE/WORD override should pass: {:?}", bare.errors);
 }
+
+#[test]
+fn parity_int21_ah01_waiting_key_resumes_and_prints_next_char() {
+    let src = r#"
+data segment
+    mesaj db "Bir Harf Yaz...$"
+ends
+
+stack segment
+    dw 128 dup(0)
+ends
+
+code segment
+start:
+    mov ax, data
+    mov ds, ax
+    lea dx, mesaj
+    mov ah, 9
+    int 21h
+    mov ah, 1
+    int 21h
+    inc al
+    inc al
+    mov dl, al
+    mov ah, 2
+    int 21h
+    mov ax, 4c00h
+    int 21h
+ends
+end start
+"#;
+    let asm = assemble(src);
+    assert!(asm.ok, "{:?}", asm.errors);
+    let mut cpu = Cpu8086::new();
+    cpu.load_program(&asm);
+    let res1 = cpu.run_batch(1000);
+    assert_eq!(res1.status, CpuStatus::WaitingKey);
+    assert_eq!(cpu.screen.stdout_log, "Bir Harf Yaz...");
+
+    // Simulate user pressing 'k' on screen while WaitingKey -> resumes and prints 'k' (echo) + 'm'
+    cpu.push_key(b'k', 0x25);
+    let res2 = cpu.run_batch(1000);
+    assert_eq!(res2.status, CpuStatus::Halted);
+    assert_eq!(cpu.screen.stdout_log, "Bir Harf Yaz...km");
+}

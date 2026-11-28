@@ -62,6 +62,7 @@ pub struct NativeGuiApp {
     pub last_asm: Option<AssemblerResult>,
     pub last_source: String,
     pub running: bool,
+    pub resume_after_key: bool,
     pub step_delay_ms: u32,
     pub run_timer_id: Option<u32>,
 
@@ -90,6 +91,7 @@ impl NativeGuiApp {
             last_asm: None,
             last_source: String::new(),
             running: false,
+            resume_after_key: false,
             step_delay_ms: 0,
             run_timer_id: None,
             main_win,
@@ -214,6 +216,9 @@ impl NativeGuiApp {
         let res = self.cpu.step();
         self.devices.tick_all_once(&mut self.cpu.port_bus);
         self.auto_open_port_devices();
+        if res.status == CpuStatus::WaitingKey {
+            self.resume_after_key = self.running;
+        }
         if matches!(
             res.status,
             CpuStatus::Halted | CpuStatus::Error | CpuStatus::WaitingKey
@@ -251,6 +256,7 @@ impl NativeGuiApp {
             let res = self.cpu.run_batch_with_condition(100_000, cond_opt.as_deref());
             self.devices.tick_all_once(&mut self.cpu.port_bus);
             self.auto_open_port_devices();
+            self.resume_after_key = res.status == CpuStatus::WaitingKey;
             if res.status == CpuStatus::Error {
                 if let Some(ref err) = res.error {
                     set_text_view_text(self.main_win.output_tv, err);

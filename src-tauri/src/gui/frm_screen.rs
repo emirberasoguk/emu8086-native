@@ -150,10 +150,16 @@ unsafe extern "C" fn on_screen_key(
         _ => return GFALSE,
     };
     with_app_mut(|app| {
+        let was_waiting = app.cpu.status == CpuStatus::WaitingKey;
         app.cpu.push_key(ascii, scancode);
-        if app.cpu.status == CpuStatus::WaitingKey {
-            let _ = app.cpu.step();
-            app.refresh_all();
+        if was_waiting {
+            if app.resume_after_key {
+                app.resume_after_key = false;
+                app.start_running();
+                app.refresh_all();
+            } else {
+                app.step_once_and_tick();
+            }
         }
     });
     GTRUE
