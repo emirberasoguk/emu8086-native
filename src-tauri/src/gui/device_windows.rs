@@ -392,16 +392,37 @@ impl DeviceWindows {
         }
     }
 
-    pub unsafe fn open_device(&self, id: VirtualDeviceId) {
+    pub fn window_for(&self, id: VirtualDeviceId) -> &Win95Window {
         match id {
-            VirtualDeviceId::LedDisplay => self.led_win.present(),
-            VirtualDeviceId::TrafficLights => self.traffic_win.present(),
-            VirtualDeviceId::StepperMotor => self.stepper_win.present(),
-            VirtualDeviceId::Thermometer => self.thermo_win.present(),
-            VirtualDeviceId::Robot => self.robot_win.present(),
-            VirtualDeviceId::Printer => self.printer_win.present(),
-            VirtualDeviceId::Simple => self.simple_win.present(),
-            VirtualDeviceId::VgaState => self.vga_win.present(),
+            VirtualDeviceId::LedDisplay => &self.led_win,
+            VirtualDeviceId::TrafficLights => &self.traffic_win,
+            VirtualDeviceId::StepperMotor => &self.stepper_win,
+            VirtualDeviceId::Thermometer => &self.thermo_win,
+            VirtualDeviceId::Robot => &self.robot_win,
+            VirtualDeviceId::Printer => &self.printer_win,
+            VirtualDeviceId::Simple => &self.simple_win,
+            VirtualDeviceId::VgaState => &self.vga_win,
+        }
+    }
+
+    pub unsafe fn open_device(&self, id: VirtualDeviceId) {
+        self.window_for(id).present();
+    }
+
+    pub unsafe fn hide_all(&self) {
+        for id in [
+            VirtualDeviceId::LedDisplay,
+            VirtualDeviceId::TrafficLights,
+            VirtualDeviceId::StepperMotor,
+            VirtualDeviceId::Thermometer,
+            VirtualDeviceId::Robot,
+            VirtualDeviceId::Printer,
+            VirtualDeviceId::Simple,
+            VirtualDeviceId::VgaState,
+        ] {
+            if self.is_device_visible(id) {
+                self.window_for(id).hide();
+            }
         }
     }
 
