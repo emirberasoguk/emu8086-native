@@ -167,14 +167,11 @@ impl NativeGuiApp {
             ));
             self.cpu.load_program(&res);
             self.devices.reset(&mut self.cpu.port_bus, true);
-            // Close stale virtual device windows from previous program before opening new ones
-            self.dev_wins.hide_all();
 
-            // Auto-open #start=...# virtual devices
+            // Activate #start=...# virtual devices in the background (without auto-popping windows)
             let start_devs = parse_start_directives(&src);
             for dev in start_devs {
                 self.devices.activate(dev, &mut self.cpu.port_bus);
-                self.dev_wins.open_device(dev);
             }
 
             set_entry_text(
@@ -188,24 +185,6 @@ impl NativeGuiApp {
             self.last_asm = Some(res);
             if open_emulator {
                 self.emu_win.win.present();
-                // Smart context-aware auto-windows from source
-                let ctx = detect_context_windows(&src);
-                for dev in ctx.devices {
-                    self.devices.activate(dev, &mut self.cpu.port_bus);
-                    self.dev_wins.open_device(dev);
-                }
-                if ctx.open_screen {
-                    self.screen_win.win.present();
-                }
-                if ctx.open_stack {
-                    self.aux.stack_win.present();
-                }
-                if ctx.open_fpu {
-                    self.aux.fpu_win.present();
-                }
-                self.arrange_smart_windows();
-            } else {
-                self.arrange_smart_windows();
             }
         } else {
             set_label_text(self.main_win.status_lbl, "Compilation failed (see output)");
@@ -216,65 +195,12 @@ impl NativeGuiApp {
         self.refresh_all();
     }
 
-    pub unsafe fn arrange_smart_windows(&self) {
-        let (screen_w, screen_h) = screen_work_area();
-        let primary_win = if self.emu_win.win.is_visible() {
-            &self.emu_win.win
-        } else {
-            &self.main_win.win
-        };
-        let primary_size = primary_win.default_size();
-
-        let mut satellites: Vec<(&win95_theme::Win95Window, (i32, i32))> = Vec::new();
-        if self.screen_win.win.is_visible() {
-            satellites.push((&self.screen_win.win, self.screen_win.win.default_size()));
-        }
-        for dev in [
-            VirtualDeviceId::LedDisplay,
-            VirtualDeviceId::TrafficLights,
-            VirtualDeviceId::StepperMotor,
-            VirtualDeviceId::Thermometer,
-            VirtualDeviceId::Robot,
-            VirtualDeviceId::Printer,
-            VirtualDeviceId::Simple,
-            VirtualDeviceId::VgaState,
-        ] {
-            if self.dev_wins.is_device_visible(dev) {
-                let w = self.dev_wins.window_for(dev);
-                satellites.push((w, w.default_size()));
-            }
-        }
-        if self.aux.stack_win.is_visible() {
-            satellites.push((&self.aux.stack_win, self.aux.stack_win.default_size()));
-        }
-        if self.aux.fpu_win.is_visible() {
-            satellites.push((&self.aux.fpu_win, self.aux.fpu_win.default_size()));
-        }
-
-        let sizes: Vec<(i32, i32)> = satellites.iter().map(|(_, s)| *s).collect();
-        let layout = compute_smart_layout(screen_w, screen_h, primary_size, &sizes);
-        primary_win.move_to(layout.primary.0, layout.primary.1);
-        for ((win, _), (x, y)) in satellites.iter().zip(layout.satellites.iter()) {
-            win.move_to(*x, *y);
-        }
-        // Re-apply once after WM maps newly shown windows (overrides GNOME/Mutter initial centering)
-        g_timeout_add(45, on_reapply_smart_layout, std::ptr::null_mut());
-    }
-
     pub unsafe fn auto_open_port_devices(&mut self) {
         let ports = self.cpu.last_step_ports.clone();
-        let mut opened_any = false;
         for port in ports {
             if let Some(dev) = device_for_port(port) {
-                if !self.dev_wins.is_device_visible(dev) {
-                    self.devices.activate(dev, &mut self.cpu.port_bus);
-                    self.dev_wins.open_device(dev);
-                    opened_any = true;
-                }
+                self.devices.activate(dev, &mut self.cpu.port_bus);
             }
-        }
-        if opened_any {
-            self.arrange_smart_windows();
         }
     }
 
@@ -282,9 +208,6 @@ impl NativeGuiApp {
         let res = self.cpu.step();
         self.devices.tick_all_once(&mut self.cpu.port_bus);
         self.auto_open_port_devices();
-        if res.status == CpuStatus::WaitingKey {
-            self.screen_win.win.present();
-        }
         if matches!(
             res.status,
             CpuStatus::Halted | CpuStatus::Error | CpuStatus::WaitingKey
@@ -358,9 +281,6 @@ unsafe extern "C" fn on_run_tick(_data: gpointer) -> gboolean {
         let res = app.cpu.run_batch_with_condition(batch, cond_opt.as_deref());
         app.devices.tick_all_once(&mut app.cpu.port_bus);
         app.auto_open_port_devices();
-        if res.status == CpuStatus::WaitingKey {
-            app.screen_win.win.present();
-        }
         if matches!(
             res.status,
             CpuStatus::Halted | CpuStatus::Error | CpuStatus::WaitingKey | CpuStatus::Paused
@@ -399,52 +319,6 @@ unsafe extern "C" fn on_show_runtime_error_dialog(_data: gpointer) -> gboolean {
     if let Some((parent, err)) = err_info {
         show_error_dialog(parent, "emu8086 Runtime Error", &err);
     }
-    GFALSE
-}
-
-unsafe extern "C" fn on_reapply_smart_layout(_data: gpointer) -> gboolean {
-    with_app(|app| {
-        let (screen_w, screen_h) = screen_work_area();
-        let primary_win = if app.emu_win.win.is_visible() {
-            &app.emu_win.win
-        } else {
-            &app.main_win.win
-        };
-        let primary_size = primary_win.default_size();
-
-        let mut satellites: Vec<(&win95_theme::Win95Window, (i32, i32))> = Vec::new();
-        if app.screen_win.win.is_visible() {
-            satellites.push((&app.screen_win.win, app.screen_win.win.default_size()));
-        }
-        for dev in [
-            VirtualDeviceId::LedDisplay,
-            VirtualDeviceId::TrafficLights,
-            VirtualDeviceId::StepperMotor,
-            VirtualDeviceId::Thermometer,
-            VirtualDeviceId::Robot,
-            VirtualDeviceId::Printer,
-            VirtualDeviceId::Simple,
-            VirtualDeviceId::VgaState,
-        ] {
-            if app.dev_wins.is_device_visible(dev) {
-                let w = app.dev_wins.window_for(dev);
-                satellites.push((w, w.default_size()));
-            }
-        }
-        if app.aux.stack_win.is_visible() {
-            satellites.push((&app.aux.stack_win, app.aux.stack_win.default_size()));
-        }
-        if app.aux.fpu_win.is_visible() {
-            satellites.push((&app.aux.fpu_win, app.aux.fpu_win.default_size()));
-        }
-
-        let sizes: Vec<(i32, i32)> = satellites.iter().map(|(_, s)| *s).collect();
-        let layout = compute_smart_layout(screen_w, screen_h, primary_size, &sizes);
-        primary_win.move_to(layout.primary.0, layout.primary.1);
-        for ((win, _), (x, y)) in satellites.iter().zip(layout.satellites.iter()) {
-            win.move_to(*x, *y);
-        }
-    });
     GFALSE
 }
 
