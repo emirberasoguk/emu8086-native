@@ -15,8 +15,11 @@ pub struct ToolWindows {
     pub eval_input: *mut GtkWidget,
     pub eval_hex: *mut GtkWidget,
     pub eval_dec: *mut GtkWidget,
+    pub eval_sdec: *mut GtkWidget,
     pub eval_oct: *mut GtkWidget,
     pub eval_bin: *mut GtkWidget,
+    pub eval_ascii: *mut GtkWidget,
+    pub eval_status: *mut GtkWidget,
 
     pub convertor: Win95Window,
     pub conv_hex: *mut GtkWidget,
@@ -40,36 +43,60 @@ impl ToolWindows {
         // 1. Multi Base Calculator / Expression Evaluator
         let evaluator = Win95Window::new(
             "evaluator",
-            "multi base calculator - expression evaluator",
-            440,
-            240,
+            "Calculator - Multi-Base Expression Evaluator",
+            500,
+            320,
             false,
             Some(on_state_change),
         );
         let eg = gtk_grid_new();
-        gtk_grid_set_row_spacing(eg, 4);
+        gtk_grid_set_row_spacing(eg, 5);
         gtk_grid_set_column_spacing(eg, 6);
         gtk_container_set_border_width(eg, 8);
+
+        let eval_hint = new_label(
+            "Formats: 123, 0xFF, 0FFh, 0b1010, 1010b, 'A'  |  Ops: ( ) + - * / % & | ^ << >> ~",
+        );
+        gtk_label_set_xalign(eval_hint, 0.0);
+
         let eval_input = gtk_entry_new();
-        set_entry_text(eval_input, "0x1234 + 100");
+        set_entry_text(eval_input, "(0x1234 + 100) * 2");
         gtk_widget_set_hexpand(eval_input, GTRUE);
-        let btn_eval = new_button("Evaluate");
+        let btn_eval = new_button("=");
+        let btn_clear = new_button("Clear");
+
         let eval_hex = gtk_entry_new();
         let eval_dec = gtk_entry_new();
+        let eval_sdec = gtk_entry_new();
         let eval_oct = gtk_entry_new();
         let eval_bin = gtk_entry_new();
-        gtk_grid_attach(eg, new_label("Expression:"), 0, 0, 1, 1);
-        gtk_grid_attach(eg, eval_input, 1, 0, 1, 1);
-        gtk_grid_attach(eg, btn_eval, 2, 0, 1, 1);
-        gtk_grid_attach(eg, new_label("Hex:"), 0, 1, 1, 1);
-        gtk_grid_attach(eg, eval_hex, 1, 1, 2, 1);
-        gtk_grid_attach(eg, new_label("Decimal:"), 0, 2, 1, 1);
-        gtk_grid_attach(eg, eval_dec, 1, 2, 2, 1);
-        gtk_grid_attach(eg, new_label("Octal:"), 0, 3, 1, 1);
-        gtk_grid_attach(eg, eval_oct, 1, 3, 2, 1);
-        gtk_grid_attach(eg, new_label("Binary:"), 0, 4, 1, 1);
-        gtk_grid_attach(eg, eval_bin, 1, 4, 2, 1);
+        let eval_ascii = gtk_entry_new();
+        for e in [eval_hex, eval_dec, eval_sdec, eval_oct, eval_bin, eval_ascii] {
+            gtk_widget_set_hexpand(e, GTRUE);
+        }
+        let eval_status = new_label("Ready — type any expression to calculate live");
+        add_class(eval_status, "win95-status");
+        gtk_label_set_xalign(eval_status, 0.0);
+
+        gtk_grid_attach(eg, eval_hint, 0, 0, 4, 1);
+        gtk_grid_attach(eg, new_label("Expression:"), 0, 1, 1, 1);
+        gtk_grid_attach(eg, eval_input, 1, 1, 1, 1);
+        gtk_grid_attach(eg, btn_eval, 2, 1, 1, 1);
+        gtk_grid_attach(eg, btn_clear, 3, 1, 1, 1);
+        gtk_grid_attach(eg, new_label("Hex:"), 0, 2, 1, 1);
+        gtk_grid_attach(eg, eval_hex, 1, 2, 3, 1);
+        gtk_grid_attach(eg, new_label("Unsigned Dec:"), 0, 3, 1, 1);
+        gtk_grid_attach(eg, eval_dec, 1, 3, 3, 1);
+        gtk_grid_attach(eg, new_label("Signed (16-bit):"), 0, 4, 1, 1);
+        gtk_grid_attach(eg, eval_sdec, 1, 4, 3, 1);
+        gtk_grid_attach(eg, new_label("Octal:"), 0, 5, 1, 1);
+        gtk_grid_attach(eg, eval_oct, 1, 5, 3, 1);
+        gtk_grid_attach(eg, new_label("Binary (16-bit):"), 0, 6, 1, 1);
+        gtk_grid_attach(eg, eval_bin, 1, 6, 3, 1);
+        gtk_grid_attach(eg, new_label("ASCII (Low Byte):"), 0, 7, 1, 1);
+        gtk_grid_attach(eg, eval_ascii, 1, 7, 3, 1);
         gtk_box_pack_start(evaluator.content_box, eg, GTRUE, GTRUE, 4);
+        gtk_box_pack_start(evaluator.content_box, eval_status, GFALSE, GFALSE, 2);
 
         connect_signal(
             btn_eval,
@@ -80,8 +107,24 @@ impl ToolWindows {
             std::ptr::null_mut(),
         );
         connect_signal(
+            btn_clear,
+            "clicked",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_eval_clear,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
             eval_input,
             "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_eval_clicked,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            eval_input,
+            "changed",
             std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
                 on_eval_clicked,
             ),
@@ -265,13 +308,16 @@ impl ToolWindows {
         );
         gtk_box_pack_start(about_win.content_box, ab, GTRUE, GTRUE, 4);
 
-        Self {
+        let tools = Self {
             evaluator,
             eval_input,
             eval_hex,
             eval_dec,
+            eval_sdec,
             eval_oct,
             eval_bin,
+            eval_ascii,
+            eval_status,
             convertor,
             conv_hex,
             conv_dec,
@@ -285,6 +331,57 @@ impl ToolWindows {
             ascii_info,
             options_win,
             about_win,
+        };
+        tools.update_evaluator();
+        tools
+    }
+
+    pub unsafe fn update_evaluator(&self) {
+        let expr = get_entry_text(self.eval_input);
+        match eval_expr(&expr) {
+            Ok(v) => {
+                let u16v = v as u16;
+                let s16v = u16v as i16;
+                let lo = (u16v & 0xFF) as u8;
+                let bin_raw = format!("{:016b}", u16v);
+                let bin_grouped = format!(
+                    "{}_{}_{}_{}",
+                    &bin_raw[0..4],
+                    &bin_raw[4..8],
+                    &bin_raw[8..12],
+                    &bin_raw[12..16]
+                );
+                let hex_str = if v < 0 {
+                    format!("{:04X}h  (0x{:X} / -0x{:X})", u16v, u16v, v.unsigned_abs())
+                } else {
+                    format!("{:04X}h  (0x{:X})", u16v, v)
+                };
+                let ascii_str = match lo {
+                    0x00 => "NUL (0x00)".to_string(),
+                    0x20 => "' ' SPACE (0x20)".to_string(),
+                    _ => format!("'{}' (0x{:02X} / {})", cp437_unicode(lo), lo, lo),
+                };
+                set_entry_text(self.eval_hex, &hex_str);
+                set_entry_text(self.eval_dec, &format!("{}  (16-bit: {})", v, u16v));
+                set_entry_text(self.eval_sdec, &format!("{}", s16v));
+                set_entry_text(self.eval_oct, &format!("{:o}o", u16v));
+                set_entry_text(self.eval_bin, &bin_grouped);
+                set_entry_text(self.eval_ascii, &ascii_str);
+                set_label_text(self.eval_status, "OK");
+            }
+            Err(e) => {
+                for w in [
+                    self.eval_hex,
+                    self.eval_dec,
+                    self.eval_sdec,
+                    self.eval_oct,
+                    self.eval_bin,
+                    self.eval_ascii,
+                ] {
+                    set_entry_text(w, "");
+                }
+                set_label_text(self.eval_status, &format!("Error: {}", e));
+            }
         }
     }
 
@@ -311,66 +408,255 @@ impl ToolWindows {
     }
 }
 
-fn eval_simple_expr(s: &str) -> Result<i64, String> {
-    let clean = s.trim();
-    if clean.is_empty() {
-        return Ok(0);
-    }
-    // Support basic binary operators: +, -, *, /, %, &, |, ^, <<, >>
-    for op in ["<<", ">>", "+", "-", "*", "/", "%", "&", "|", "^"] {
-        if let Some(pos) = clean.rfind(op) {
-            if pos > 0 {
-                let lhs = eval_simple_expr(&clean[..pos])?;
-                let rhs = eval_simple_expr(&clean[pos + op.len()..])?;
-                return Ok(match op {
-                    "+" => lhs.wrapping_add(rhs),
-                    "-" => lhs.wrapping_sub(rhs),
-                    "*" => lhs.wrapping_mul(rhs),
-                    "/" => if rhs != 0 { lhs / rhs } else { 0 },
-                    "%" => if rhs != 0 { lhs % rhs } else { 0 },
-                    "&" => lhs & rhs,
-                    "|" => lhs | rhs,
-                    "^" => lhs ^ rhs,
-                    "<<" => lhs.wrapping_shl(rhs as u32),
-                    ">>" => lhs.wrapping_shr(rhs as u32),
-                    _ => 0,
-                });
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum CalcTok {
+    Num(i64),
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Amp,
+    Pipe,
+    Caret,
+    Tilde,
+    Shl,
+    Shr,
+    LParen,
+    RParen,
+}
+
+fn tokenize_calc(s: &str) -> Result<Vec<CalcTok>, String> {
+    let bytes = s.as_bytes();
+    let n = bytes.len();
+    let mut i = 0;
+    let mut out = Vec::new();
+    while i < n {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        match b {
+            b'+' => { out.push(CalcTok::Plus); i += 1; }
+            b'-' => { out.push(CalcTok::Minus); i += 1; }
+            b'*' => { out.push(CalcTok::Star); i += 1; }
+            b'/' => { out.push(CalcTok::Slash); i += 1; }
+            b'%' => { out.push(CalcTok::Percent); i += 1; }
+            b'&' => { out.push(CalcTok::Amp); i += 1; }
+            b'|' => { out.push(CalcTok::Pipe); i += 1; }
+            b'^' => { out.push(CalcTok::Caret); i += 1; }
+            b'~' => { out.push(CalcTok::Tilde); i += 1; }
+            b'(' => { out.push(CalcTok::LParen); i += 1; }
+            b')' => { out.push(CalcTok::RParen); i += 1; }
+            b'<' if i + 1 < n && bytes[i + 1] == b'<' => { out.push(CalcTok::Shl); i += 2; }
+            b'>' if i + 1 < n && bytes[i + 1] == b'>' => { out.push(CalcTok::Shr); i += 2; }
+            b'\'' => {
+                if i + 2 < n && bytes[i + 2] == b'\'' {
+                    out.push(CalcTok::Num(bytes[i + 1] as i64));
+                    i += 3;
+                } else {
+                    return Err("unclosed character literal (use 'A')".to_string());
+                }
             }
+            c if c.is_ascii_alphanumeric() || c == b'_' => {
+                let start = i;
+                while i < n && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                let raw = &s[start..i].replace('_', "");
+                let val = if let Some(h) = raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X")) {
+                    i64::from_str_radix(h, 16)
+                } else if let Some(b_str) = raw.strip_prefix("0b").or_else(|| raw.strip_prefix("0B")) {
+                    i64::from_str_radix(b_str, 2)
+                } else if let Some(h) = raw.strip_suffix('h').or_else(|| raw.strip_suffix('H')) {
+                    i64::from_str_radix(h, 16)
+                } else if let Some(b_str) = raw.strip_suffix('b').or_else(|| raw.strip_suffix('B')) {
+                    i64::from_str_radix(b_str, 2)
+                } else if let Some(o) = raw.strip_suffix('o').or_else(|| raw.strip_suffix('O')) {
+                    i64::from_str_radix(o, 8)
+                } else {
+                    raw.parse::<i64>()
+                }
+                .map_err(|_| format!("invalid number '{}'", raw))?;
+                out.push(CalcTok::Num(val));
+            }
+            _ => return Err(format!("unexpected character '{}'", b as char)),
         }
     }
-    let t = clean.trim_start_matches('~');
-    let neg_bit = clean.starts_with('~');
-    let val = if let Some(h) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
-        i64::from_str_radix(h, 16)
-    } else if let Some(h) = t.strip_suffix('h').or_else(|| t.strip_suffix('H')) {
-        i64::from_str_radix(h, 16)
-    } else if let Some(b) = t.strip_prefix("0b").or_else(|| t.strip_prefix("0B")) {
-        i64::from_str_radix(b, 2)
-    } else if let Some(b) = t.strip_suffix('b').or_else(|| t.strip_suffix('B')) {
-        i64::from_str_radix(b, 2)
-    } else if let Some(o) = t.strip_suffix('o').or_else(|| t.strip_suffix('O')) {
-        i64::from_str_radix(o, 8)
-    } else {
-        t.parse::<i64>()
+    Ok(out)
+}
+
+struct CalcParser {
+    toks: Vec<CalcTok>,
+    pos: usize,
+}
+
+impl CalcParser {
+    fn peek(&self) -> Option<&CalcTok> {
+        self.toks.get(self.pos)
     }
-    .map_err(|_| format!("Invalid token: {}", t))?;
-    Ok(if neg_bit { !val } else { val })
+
+    fn parse_bitor(&mut self) -> Result<i64, String> {
+        let mut lhs = self.parse_bitxor()?;
+        while matches!(self.peek(), Some(CalcTok::Pipe)) {
+            self.pos += 1;
+            lhs |= self.parse_bitxor()?;
+        }
+        Ok(lhs)
+    }
+
+    fn parse_bitxor(&mut self) -> Result<i64, String> {
+        let mut lhs = self.parse_bitand()?;
+        while matches!(self.peek(), Some(CalcTok::Caret)) {
+            self.pos += 1;
+            lhs ^= self.parse_bitand()?;
+        }
+        Ok(lhs)
+    }
+
+    fn parse_bitand(&mut self) -> Result<i64, String> {
+        let mut lhs = self.parse_shift()?;
+        while matches!(self.peek(), Some(CalcTok::Amp)) {
+            self.pos += 1;
+            lhs &= self.parse_shift()?;
+        }
+        Ok(lhs)
+    }
+
+    fn parse_shift(&mut self) -> Result<i64, String> {
+        let mut lhs = self.parse_add()?;
+        loop {
+            match self.peek() {
+                Some(CalcTok::Shl) => {
+                    self.pos += 1;
+                    let rhs = self.parse_add()?;
+                    lhs = lhs.wrapping_shl((rhs & 63) as u32);
+                }
+                Some(CalcTok::Shr) => {
+                    self.pos += 1;
+                    let rhs = self.parse_add()?;
+                    lhs = ((lhs as u64).wrapping_shr((rhs & 63) as u32)) as i64;
+                }
+                _ => break,
+            }
+        }
+        Ok(lhs)
+    }
+
+    fn parse_add(&mut self) -> Result<i64, String> {
+        let mut lhs = self.parse_mul()?;
+        loop {
+            match self.peek() {
+                Some(CalcTok::Plus) => {
+                    self.pos += 1;
+                    lhs = lhs.wrapping_add(self.parse_mul()?);
+                }
+                Some(CalcTok::Minus) => {
+                    self.pos += 1;
+                    lhs = lhs.wrapping_sub(self.parse_mul()?);
+                }
+                _ => break,
+            }
+        }
+        Ok(lhs)
+    }
+
+    fn parse_mul(&mut self) -> Result<i64, String> {
+        let mut lhs = self.parse_unary()?;
+        loop {
+            match self.peek() {
+                Some(CalcTok::Star) => {
+                    self.pos += 1;
+                    lhs = lhs.wrapping_mul(self.parse_unary()?);
+                }
+                Some(CalcTok::Slash) => {
+                    self.pos += 1;
+                    let rhs = self.parse_unary()?;
+                    if rhs == 0 {
+                        return Err("division by zero".to_string());
+                    }
+                    lhs = lhs.wrapping_div(rhs);
+                }
+                Some(CalcTok::Percent) => {
+                    self.pos += 1;
+                    let rhs = self.parse_unary()?;
+                    if rhs == 0 {
+                        return Err("modulo by zero".to_string());
+                    }
+                    lhs = lhs.wrapping_rem(rhs);
+                }
+                _ => break,
+            }
+        }
+        Ok(lhs)
+    }
+
+    fn parse_unary(&mut self) -> Result<i64, String> {
+        match self.peek() {
+            Some(CalcTok::Plus) => {
+                self.pos += 1;
+                self.parse_unary()
+            }
+            Some(CalcTok::Minus) => {
+                self.pos += 1;
+                Ok(self.parse_unary()?.wrapping_neg())
+            }
+            Some(CalcTok::Tilde) => {
+                self.pos += 1;
+                Ok(!self.parse_unary()?)
+            }
+            _ => self.parse_primary(),
+        }
+    }
+
+    fn parse_primary(&mut self) -> Result<i64, String> {
+        match self.peek().cloned() {
+            Some(CalcTok::Num(v)) => {
+                self.pos += 1;
+                Ok(v)
+            }
+            Some(CalcTok::LParen) => {
+                self.pos += 1;
+                let v = self.parse_bitor()?;
+                if matches!(self.peek(), Some(CalcTok::RParen)) {
+                    self.pos += 1;
+                    Ok(v)
+                } else {
+                    Err("missing closing ')'".to_string())
+                }
+            }
+            _ => Err("expected number or '('".to_string()),
+        }
+    }
+}
+
+pub fn eval_expr(s: &str) -> Result<i64, String> {
+    if s.trim().is_empty() {
+        return Ok(0);
+    }
+    let toks = tokenize_calc(s)?;
+    if toks.is_empty() {
+        return Ok(0);
+    }
+    let mut parser = CalcParser { toks, pos: 0 };
+    let val = parser.parse_bitor()?;
+    if parser.pos < parser.toks.len() {
+        return Err("unexpected trailing tokens".to_string());
+    }
+    Ok(val)
 }
 
 unsafe extern "C" fn on_eval_clicked(_w: *mut GtkWidget, _data: gpointer) {
     with_app_mut(|app| {
-        let expr = get_entry_text(app.tools.eval_input);
-        match eval_simple_expr(&expr) {
-            Ok(v) => {
-                set_entry_text(app.tools.eval_hex, &format!("0x{:X}", v));
-                set_entry_text(app.tools.eval_dec, &format!("{}", v));
-                set_entry_text(app.tools.eval_oct, &format!("{:o}", v));
-                set_entry_text(app.tools.eval_bin, &format!("{:016b}", v as u16));
-            }
-            Err(e) => {
-                set_entry_text(app.tools.eval_hex, &e);
-            }
-        }
+        app.tools.update_evaluator();
+    });
+}
+
+unsafe extern "C" fn on_eval_clear(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        set_entry_text(app.tools.eval_input, "");
+        app.tools.update_evaluator();
     });
 }
 
@@ -475,4 +761,22 @@ unsafe extern "C" fn on_ascii_click(
         );
     });
     GTRUE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::eval_expr;
+
+    #[test]
+    fn test_calculator_precedence_parens_formats_and_errors() {
+        assert_eq!(eval_expr("2 + 3 * 4"), Ok(14));
+        assert_eq!(eval_expr("(2 + 3) * 4"), Ok(20));
+        assert_eq!(eval_expr("10 - 2 - 3"), Ok(5));
+        assert_eq!(eval_expr("-5 + 12"), Ok(7));
+        assert_eq!(eval_expr("0x10 + 10h + 0b1010 + 1010b"), Ok(52));
+        assert_eq!(eval_expr("'A' + 1"), Ok(66));
+        assert_eq!(eval_expr("(1 << 4) | 0x0F"), Ok(0x1F));
+        assert!(eval_expr("10 / 0").is_err());
+        assert!(eval_expr("(1 + 2").is_err());
+    }
 }
