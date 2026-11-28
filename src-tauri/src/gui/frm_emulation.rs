@@ -39,14 +39,10 @@ pub struct EmulationWindow {
     pub reg_ds: *mut GtkWidget,
     pub reg_es: *mut GtkWidget,
 
-    // Center Disassembly
+    // Disassembly
     pub disasm_addr_entry: *mut GtkWidget,
     pub disasm_canvas: *mut GtkWidget,
     pub disasm_addrs: RefCell<Vec<(u16, u16)>>,
-
-    // Right Memory
-    pub mem_addr_entry: *mut GtkWidget,
-    pub mem_tv: *mut GtkWidget,
 
     // Bottom Status
     pub status_lbl: *mut GtkWidget,
@@ -57,8 +53,8 @@ impl EmulationWindow {
         let win = Win95Window::new(
             "emulator",
             "8086 microprocessor emulator",
-            1040,
-            640,
+            740,
+            580,
             false,
             Some(on_state_change),
         );
@@ -291,41 +287,6 @@ impl EmulationWindow {
             std::ptr::null_mut(),
         );
 
-        // Right: Memory View
-        let mem_frame = gtk_frame_new(cstr("Memory").as_ptr());
-        let mem_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-        gtk_container_set_border_width(mem_box, 4);
-        let m_top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-        let mem_addr_entry = gtk_entry_new();
-        gtk_entry_set_width_chars(mem_addr_entry, 10);
-        set_entry_text(mem_addr_entry, "0700:0100");
-        let btn_m_go = new_button("Go");
-        gtk_box_pack_start(m_top, new_label("SEG:OFF"), GFALSE, GFALSE, 2);
-        gtk_box_pack_start(m_top, mem_addr_entry, GFALSE, GFALSE, 2);
-        gtk_box_pack_start(m_top, btn_m_go, GFALSE, GFALSE, 2);
-        gtk_box_pack_start(mem_box, m_top, GFALSE, GFALSE, 2);
-
-        let sw_m = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
-        gtk_scrolled_window_set_policy(sw_m, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
-        add_class(sw_m, "win95-sunken");
-        let mem_tv = gtk_text_view_new();
-        gtk_text_view_set_monospace(mem_tv, GTRUE);
-        gtk_text_view_set_editable(mem_tv, GFALSE);
-        gtk_widget_set_size_request(sw_m, 290, 360);
-        gtk_container_add(sw_m, mem_tv);
-        gtk_box_pack_start(mem_box, sw_m, GTRUE, GTRUE, 2);
-        gtk_container_add(mem_frame, mem_box);
-        gtk_box_pack_start(body, mem_frame, GTRUE, GTRUE, 2);
-
-        connect_signal(
-            btn_m_go,
-            "clicked",
-            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                on_dis_refresh,
-            ),
-            std::ptr::null_mut(),
-        );
-
         gtk_box_pack_start(win.content_box, body, GTRUE, GTRUE, 2);
 
         // 4. Quick View Bar at bottom of emulator window (with Win95 Cairo icons)
@@ -386,8 +347,6 @@ impl EmulationWindow {
             disasm_addr_entry,
             disasm_canvas,
             disasm_addrs: RefCell::new(Vec::new()),
-            mem_addr_entry,
-            mem_tv,
             status_lbl,
         }
     }
@@ -484,27 +443,6 @@ impl EmulationWindow {
         set_entry_text(self.reg_es, &format!("{:04X}", cpu.regs.es));
 
         set_label_text(self.btn_run_lbl, if running { "Stop" } else { "Run" });
-
-        // Update memory preview
-        let (seg, off) =
-            parse_seg_off(&get_entry_text(self.mem_addr_entry)).unwrap_or((cpu.regs.ds, 0x0100));
-        let mut mtxt = String::new();
-        for row in 0..22u16 {
-            let roff = off.wrapping_add(row * 8);
-            mtxt.push_str(&format!("{:04X}:{:04X} ", seg, roff));
-            let mut ascii = String::new();
-            for col in 0..8u16 {
-                let b = cpu.read_mem8(seg, roff.wrapping_add(col));
-                mtxt.push_str(&format!("{:02X} ", b));
-                ascii.push(if (0x20..=0x7E).contains(&b) {
-                    b as char
-                } else {
-                    '.'
-                });
-            }
-            mtxt.push_str(&format!("|{}|\n", ascii));
-        }
-        set_text_view_text(self.mem_tv, &mtxt);
 
         let st_str = match cpu.status {
             CpuStatus::Ready => "Ready",
