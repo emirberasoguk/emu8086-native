@@ -155,6 +155,15 @@ impl MainWindow {
             ),
             std::ptr::null_mut(),
         );
+        connect_signal(
+            editor_buf,
+            "mark-set",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkTextBuffer, *const GtkTextIter, *mut libc::c_void, gpointer),
+                GCallback,
+            >(on_editor_mark_set),
+            std::ptr::null_mut(),
+        );
         gtk_box_pack_start(win.content_box, editor_row, GTRUE, GTRUE, 2);
 
         // 4. Compiler Output Pane
@@ -816,36 +825,70 @@ unsafe fn apply_syntax_highlighting(buf: *mut GtkTextBuffer) {
     }
 }
 
-unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gpointer) {
+thread_local! {
+    static LAST_CURSOR_LINE: std::cell::Cell<usize> = const { std::cell::Cell::new(1) };
+}
+
+unsafe fn current_cursor_line(buf: *mut GtkTextBuffer) -> usize {
+    let mark = gtk_text_buffer_get_insert(buf);
+    if mark.is_null() {
+        return 0;
+    }
+    let mut iter = GtkTextIter::default();
+    gtk_text_buffer_get_iter_at_mark(buf, &mut iter, mark);
+    (gtk_text_iter_get_line(&iter).max(0) as usize) + 1
+}
+
+/// Filter out errors on the line currently being edited so diagnostics only
+/// appear once the user finishes the line and moves to another line.
+pub fn filter_inactive_line_errors<T>(items: &[T], cursor_line: usize, line_of: impl Fn(&T) -> usize) -> Vec<&T> {
+    items.iter().filter(|e| line_of(e) != cursor_line).collect()
+}
+
+unsafe fn run_live_editor_check(buf: *mut GtkTextBuffer) {
     apply_syntax_highlighting(buf);
+    let cursor_line = current_cursor_line(buf);
+    LAST_CURSOR_LINE.with(|c| c.set(cursor_line));
 
     with_app_mut(|app| {
         let src = get_text_view_text(app.main_win.editor_tv);
         let res = crate::assembler::assemble(&src);
-        let err_lines: Vec<usize> = res.errors.iter().map(|e| e.line).collect();
+        let visible_errors = filter_inactive_line_errors(&res.errors, cursor_line, |e| e.line);
+        let err_lines: Vec<usize> = visible_errors.iter().map(|e| e.line).collect();
         update_line_numbers(app.main_win.line_num_tv, &src, &err_lines);
-        if res.ok {
-            set_label_text(
-                app.main_win.status_lbl,
-                &format!("Live Check: OK ({} bytes) | Ready", res.binary.len()),
-            );
-            set_text_view_text(
-                app.main_win.output_tv,
-                &format!("Live Check: OK ({} bytes). Ready to compile/emulate.\n", res.binary.len()),
-            );
-        } else if let Some(first) = res.errors.first() {
+
+        if visible_errors.is_empty() {
+            if res.ok {
+                set_label_text(
+                    app.main_win.status_lbl,
+                    &format!("Live Check: OK ({} bytes) | Ready", res.binary.len()),
+                );
+                set_text_view_text(
+                    app.main_win.output_tv,
+                    &format!(
+                        "Live Check: OK ({} bytes). Ready to compile/emulate.\n",
+                        res.binary.len()
+                    ),
+                );
+            } else {
+                set_label_text(
+                    app.main_win.status_lbl,
+                    &format!("Editing line {}... | Press Enter or move line to validate", cursor_line),
+                );
+            }
+        } else if let Some(first) = visible_errors.first() {
             apply_error_highlights(buf, &src, &err_lines);
             set_label_text(
                 app.main_win.status_lbl,
                 &format!(
                     "Live Diagnostic [{} err]: Line {}: {}",
-                    res.errors.len(),
+                    visible_errors.len(),
                     first.line,
                     first.message
                 ),
             );
             let mut diag = String::new();
-            for err in &res.errors {
+            for err in &visible_errors {
                 diag.push_str(&format!(
                     "Line {}: [{}] {}\n",
                     err.line, err.severity, err.message
@@ -856,9 +899,29 @@ unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gp
     });
 }
 
+unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gpointer) {
+    run_live_editor_check(buf);
+}
+
+unsafe extern "C" fn on_editor_mark_set(
+    buf: *mut GtkTextBuffer,
+    _loc: *const GtkTextIter,
+    mark: *mut libc::c_void,
+    _data: gpointer,
+) {
+    if mark != gtk_text_buffer_get_insert(buf) {
+        return;
+    }
+    let cur_line = current_cursor_line(buf);
+    let prev_line = LAST_CURSOR_LINE.with(|c| c.get());
+    if cur_line != prev_line {
+        run_live_editor_check(buf);
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::line_char_range;
+    use super::{filter_inactive_line_errors, line_char_range};
 
     #[test]
     fn line_char_range_finds_trimmed_span() {
@@ -868,5 +931,16 @@ mod tests {
         assert_eq!(line_char_range(src, 3), Some((27, 30)));
         assert_eq!(line_char_range(src, 0), None);
         assert_eq!(line_char_range(src, 9), None);
+    }
+
+    #[test]
+    fn suppresses_error_on_active_cursor_line() {
+        let errs = vec![(2usize, "err2"), (5usize, "err5")];
+        // While typing on line 2, line 2 error is hidden; line 5 remains visible.
+        let active2 = filter_inactive_line_errors(&errs, 2, |e| e.0);
+        assert_eq!(active2, vec![&(5, "err5")]);
+        // After moving down to line 3, line 2 error becomes visible.
+        let active3 = filter_inactive_line_errors(&errs, 3, |e| e.0);
+        assert_eq!(active3, vec![&(2, "err2"), &(5, "err5")]);
     }
 }
