@@ -523,11 +523,20 @@ impl EmulationWindow {
             CpuStatus::Halted => "Halted",
             CpuStatus::Error => "Error",
         };
+        let err_suffix = if cpu.status == CpuStatus::Error {
+            cpu.error_message
+                .as_deref()
+                .and_then(|m| m.lines().next())
+                .map(|line| format!(" — {}", line))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         set_label_text(
             self.status_lbl,
             &format!(
-                "Status: {} | Steps: {} | CS:IP = {:04X}:{:04X} | FLAGS = {:04X}h",
-                st_str, cpu.step_count, cpu.regs.cs, cpu.regs.ip, cpu.regs.flags
+                "Status: {}{} | Steps: {} | CS:IP = {:04X}:{:04X} | FLAGS = {:04X}h",
+                st_str, err_suffix, cpu.step_count, cpu.regs.cs, cpu.regs.ip, cpu.regs.flags
             ),
         );
 

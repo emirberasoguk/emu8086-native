@@ -292,6 +292,13 @@ impl NativeGuiApp {
         {
             self.stop_running();
         }
+        if res.status == CpuStatus::Error {
+            if let Some(ref err) = res.error {
+                set_text_view_text(self.main_win.output_tv, err);
+                set_label_text(self.main_win.status_lbl, "Runtime Error (see dialog/output)");
+                g_timeout_add(1, on_show_runtime_error_dialog, std::ptr::null_mut());
+            }
+        }
         self.refresh_all();
     }
 
@@ -336,6 +343,7 @@ fn on_window_state_changed() {
 
 unsafe extern "C" fn on_run_tick(_data: gpointer) -> gboolean {
     let mut keep = true;
+    let mut runtime_err: Option<(*mut GtkWindow, String)> = None;
     with_app_mut(|app| {
         if !app.running {
             keep = false;
@@ -362,13 +370,36 @@ unsafe extern "C" fn on_run_tick(_data: gpointer) -> gboolean {
             app.run_timer_id = None;
             keep = false;
         }
+        if res.status == CpuStatus::Error {
+            if let Some(err) = res.error.clone() {
+                set_text_view_text(app.main_win.output_tv, &err);
+                set_label_text(app.main_win.status_lbl, "Runtime Error (see dialog/output)");
+                runtime_err = Some((app.emu_win.win.window, err));
+            }
+        }
         app.refresh_all();
     });
+    if let Some((parent, err)) = runtime_err {
+        show_error_dialog(parent, "emu8086 Runtime Error", &err);
+    }
     if keep {
         GTRUE
     } else {
         GFALSE
     }
+}
+
+unsafe extern "C" fn on_show_runtime_error_dialog(_data: gpointer) -> gboolean {
+    let mut err_info: Option<(*mut GtkWindow, String)> = None;
+    with_app(|app| {
+        if let Some(ref err) = app.cpu.error_message {
+            err_info = Some((app.emu_win.win.window, err.clone()));
+        }
+    });
+    if let Some((parent, err)) = err_info {
+        show_error_dialog(parent, "emu8086 Runtime Error", &err);
+    }
+    GFALSE
 }
 
 unsafe extern "C" fn on_reapply_smart_layout(_data: gpointer) -> gboolean {
@@ -842,6 +873,43 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_int21_ah09_missing_dollar_terminator_errors_like_emu8086() {
+        let src = r#"org 100h
+mov cx, 5
+lea si, sayilar
+dongu:
+  lea bx, genis
+  mov ax, 0
+  mov al, [si]
+  CBW
+  add bx, cx
+  mov [bx], ax
+  mov ah, 09h
+  mov dx, ax
+  int 21h
+  inc si
+  inc bx
+  mov toplam, ax
+loop dongu
+ret
+sayilar db 100, 90, -120, 110, -70
+genis dw 0, 0, 0, 0, 0
+toplam dw 0
+"#;
+        let asm = assemble(src);
+        assert!(asm.ok, "assembly failed: {:?}", asm.errors);
+        let mut cpu = Cpu8086::new();
+        cpu.load_program(&asm);
+        let res = cpu.run_batch(200);
+        assert_eq!(res.status, CpuStatus::Error);
+        let msg = res.error.unwrap_or_default();
+        assert!(
+            msg.contains("INT 21h, AH=09h") && msg.contains("byte 24h not found after 2000 bytes."),
+            "unexpected error: {msg}"
+        );
     }
 
     #[test]

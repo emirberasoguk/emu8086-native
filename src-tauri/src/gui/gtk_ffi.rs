@@ -319,6 +319,25 @@ extern "C" {
     ) -> *mut GtkWidget;
     pub fn gtk_file_chooser_get_filename(chooser: *mut c_void) -> *mut c_char;
     pub fn gtk_dialog_run(dialog: *mut c_void) -> c_int;
+    pub fn gtk_message_dialog_new(
+        parent: *mut GtkWindow,
+        flags: c_int,
+        msg_type: c_int,
+        buttons: c_int,
+        message_format: *const c_char,
+        ...
+    ) -> *mut GtkWidget;
+}
+
+pub unsafe fn show_error_dialog(parent: *mut GtkWindow, title: &str, message: &str) {
+    let fmt = cstr("%s");
+    let msg = cstr(message);
+    let ttl = cstr(title);
+    // GTK_DIALOG_MODAL = 1, GTK_MESSAGE_ERROR = 3, GTK_BUTTONS_OK = 1
+    let dlg = gtk_message_dialog_new(parent, 1, 3, 1, fmt.as_ptr(), msg.as_ptr());
+    gtk_window_set_title(dlg, ttl.as_ptr());
+    gtk_dialog_run(dlg);
+    gtk_widget_destroy(dlg);
 }
 
 #[link(name = "gdk-3")]
