@@ -312,7 +312,8 @@ pub fn show_emulator_windows(
             .open(&mut st.show_screen)
             .default_width(660.0)
             .show(ctx, |ui| {
-                // Capture keyboard when screen window is focused
+            // Capture keyboard only when not typing in a text field (e.g. code editor)
+            if !ctx.wants_keyboard_input() {
                 ctx.input(|inp| {
                     for ev in &inp.events {
                         if let egui::Event::Text(t) = ev {
@@ -333,9 +334,23 @@ pub fn show_emulator_windows(
                         } = ev
                         {
                             cpu.push_key(0x08, 0x0E);
+                        } else if let egui::Event::Key {
+                            key: egui::Key::Escape,
+                            pressed: true,
+                            ..
+                        } = ev
+                        {
+                            cpu.push_key(0x1B, 0x01);
                         }
                     }
                 });
+            }
+            if cpu.status == CpuStatus::WaitingKey {
+                ui.colored_label(
+                    Color32::from_rgb(0x00, 0x55, 0x00),
+                    "WAITING FOR INPUT — click here and type on your keyboard",
+                );
+            }
                 egui::Frame::NONE
                     .fill(Color32::BLACK)
                     .inner_margin(egui::Margin::same(6))

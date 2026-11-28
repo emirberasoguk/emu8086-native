@@ -31,6 +31,8 @@ impl ScreenWindow {
         add_class(bar, "win95-toolbar");
         let btn_clear = new_button("Clear");
         let btn_font = new_button("Font Size");
+        gtk_widget_set_can_focus(btn_clear, GFALSE);
+        gtk_widget_set_can_focus(btn_font, GFALSE);
         let status_lbl = new_label("Mode: 03h (80x25 Text) | Ready");
         add_class(status_lbl, "win95-status");
         gtk_box_pack_start(bar, btn_clear, GFALSE, GFALSE, 2);
@@ -138,14 +140,15 @@ unsafe extern "C" fn on_screen_key(
 ) -> gboolean {
     let keyval = (*ev).keyval;
     let (ascii, scancode) = match keyval {
-        0xFF0D => (0x0D, 0x1C), // Return
-        0xFF08 => (0x08, 0x0E), // BackSpace
-        0xFF1B => (0x1B, 0x01), // Escape
-        0xFF09 => (0x09, 0x0F), // Tab
-        0xFF52 => (0x00, 0x48), // Up
-        0xFF54 => (0x00, 0x50), // Down
-        0xFF51 => (0x00, 0x4B), // Left
-        0xFF53 => (0x00, 0x4D), // Right
+        0xFF0D | 0xFF8D => (0x0D, 0x1C), // Return / KP_Enter
+        0xFF08 => (0x08, 0x0E),          // BackSpace
+        0xFF1B => (0x1B, 0x01),          // Escape
+        0xFF09 => (0x09, 0x0F),          // Tab
+        0xFF52 => (0x00, 0x48),          // Up
+        0xFF54 => (0x00, 0x50),          // Down
+        0xFF51 => (0x00, 0x4B),          // Left
+        0xFF53 => (0x00, 0x4D),          // Right
+        v @ 0xFFB0..=0xFFB9 => (b'0' + (v - 0xFFB0) as u8, 0x00), // Numpad 0..9
         v if (0x20..=0x7E).contains(&v) => (v as u8, 0x00),
         _ => return GFALSE,
     };

@@ -115,6 +115,7 @@ pub struct Cpu8086 {
 
     pub key_queue: VecDeque<KeyEvent8086>,
     pub dos_line_buffer: Vec<u8>,
+    pub int21_0c_flushed: bool,
     pub beep_count: u64,
 
     pub debug_dump_cursor: Option<(u16, u16)>,
@@ -164,6 +165,7 @@ impl Cpu8086 {
             mouse: MouseState::default(),
             key_queue: VecDeque::new(),
             dos_line_buffer: Vec::new(),
+            int21_0c_flushed: false,
             beep_count: 0,
             debug_dump_cursor: None,
             debug_unasm_cursor: None,
@@ -204,6 +206,7 @@ impl Cpu8086 {
         self.mouse = MouseState::default();
         self.key_queue.clear();
         self.dos_line_buffer.clear();
+        self.int21_0c_flushed = false;
         self.debug_dump_cursor = None;
         self.debug_unasm_cursor = None;
         self.last_alu_op = AluLastOp::default();
