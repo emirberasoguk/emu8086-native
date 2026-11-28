@@ -195,23 +195,36 @@ pub fn parse_operand(tokens: &[Token], ctx: &ExprContext) -> Result<ParsedOperan
     let mut explicit_size: Option<u8> = None;
     let mut seg_override: Option<SegReg> = None;
 
-    // Parse leading size override (`BYTE PTR`, `WORD PTR`, `DWORD PTR`, `b.`, `w.`, `d.`)
-    // and segment override (`ES:`, `CS:`, `SS:`, `DS:`), in either order.
+    // Parse leading size override (`BYTE PTR`, `WORD PTR`, `DWORD PTR`, bare `BYTE`/`WORD`/`DWORD`
+    // before `[` or `SEG:`, `b.`, `w.`, `d.`) and segment override (`ES:`, `CS:`, `SS:`, `DS:`), in either order.
     while i < tokens.len() {
         let t = &tokens[i];
         if t.kind == TokenKind::Ident
-            && (t.upper == "BYTE" || t.upper == "WORD" || t.upper == "DWORD")
+            && (t.upper == "BYTE"
+                || t.upper == "WORD"
+                || t.upper == "DWORD"
+                || t.upper == "QWORD"
+                || t.upper == "TBYTE")
             && i + 1 < tokens.len()
-            && tokens[i + 1].kind == TokenKind::Ident
-            && tokens[i + 1].upper == "PTR"
         {
-            explicit_size = Some(match t.upper.as_str() {
-                "BYTE" => 1,
-                "WORD" => 2,
-                _ => 4,
-            });
-            i += 2;
-            continue;
+            let next = &tokens[i + 1];
+            let has_ptr = next.kind == TokenKind::Ident && next.upper == "PTR";
+            let bare_mem = next.kind == TokenKind::LBracket
+                || (next.kind == TokenKind::Ident
+                    && segreg_code(&next.upper).is_some()
+                    && i + 2 < tokens.len()
+                    && tokens[i + 2].kind == TokenKind::Colon);
+            if has_ptr || bare_mem {
+                explicit_size = Some(match t.upper.as_str() {
+                    "BYTE" => 1,
+                    "WORD" => 2,
+                    "DWORD" => 4,
+                    "QWORD" => 8,
+                    _ => 10,
+                });
+                i += if has_ptr { 2 } else { 1 };
+                continue;
+            }
         }
         if t.kind == TokenKind::Ident
             && (t.upper == "B" || t.upper == "W" || t.upper == "D")
@@ -681,6 +694,40 @@ pub struct EncodeOptions {
     pub in_far_proc: bool,
 }
 
+fn format_tokens(tokens: &[Token]) -> String {
+    tokens
+        .iter()
+        .map(|t| t.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn check_operand_resolved(
+    op: &ParsedOperand,
+    raw_tokens: &[Token],
+    is_pass1: bool,
+    label_context: bool,
+) -> Result<(), String> {
+    if is_pass1 {
+        return Ok(());
+    }
+    let resolved = match op {
+        ParsedOperand::Mem(m) => m.disp_resolved,
+        ParsedOperand::Imm { resolved, .. } => *resolved,
+        ParsedOperand::FarPtr { resolved, .. } => *resolved,
+        _ => true,
+    };
+    if !resolved {
+        let msg = if label_context {
+            format!("cannot find label: {}", format_tokens(raw_tokens))
+        } else {
+            format!("undeclared identifier: {}", format_tokens(raw_tokens))
+        };
+        return Err(msg);
+    }
+    Ok(())
+}
+
 pub fn encode_instruction(
     mnemonic_raw: &str,
     operand_groups: &[Vec<Token>],
@@ -708,6 +755,12 @@ pub fn encode_instruction(
         }
         if operand_groups.len() == 1 {
             let r = evaluate_expression(&operand_groups[0], ctx);
+            if !opts.is_pass1 && !r.resolved {
+                return EncodeOutput::err(format!(
+                    "undeclared identifier: {}",
+                    format_tokens(&operand_groups[0])
+                ));
+            }
             return EncodeOutput::ok(vec![base, lo(r.value)]);
         }
         return EncodeOutput::err(format!("{} takes at most 1 operand", m));
@@ -719,6 +772,12 @@ pub fn encode_instruction(
             return EncodeOutput::err(format!("{} takes 0 or 1 operand", m));
         }
         let r = evaluate_expression(&operand_groups[0], ctx);
+        if !opts.is_pass1 && !r.resolved {
+            return EncodeOutput::err(format!(
+                "undeclared identifier: {}",
+                format_tokens(&operand_groups[0])
+            ));
+        }
         let op = if m == "RETF" || (m == "RET" && opts.in_far_proc) {
             0xca
         } else {
@@ -733,6 +792,12 @@ pub fn encode_instruction(
             return EncodeOutput::err("INT requires 1 operand");
         }
         let r = evaluate_expression(&operand_groups[0], ctx);
+        if !opts.is_pass1 && !r.resolved {
+            return EncodeOutput::err(format!(
+                "undeclared identifier: {}",
+                format_tokens(&operand_groups[0])
+            ));
+        }
         let n = lo(r.value);
         if n == 3 {
             return EncodeOutput::ok(vec![0xcc]);
@@ -747,6 +812,18 @@ pub fn encode_instruction(
         }
         let s = evaluate_expression(&operand_groups[0], ctx);
         let l = evaluate_expression(&operand_groups[1], ctx);
+        if !opts.is_pass1 && !s.resolved {
+            return EncodeOutput::err(format!(
+                "undeclared identifier: {}",
+                format_tokens(&operand_groups[0])
+            ));
+        }
+        if !opts.is_pass1 && !l.resolved {
+            return EncodeOutput::err(format!(
+                "undeclared identifier: {}",
+                format_tokens(&operand_groups[1])
+            ));
+        }
         return EncodeOutput::ok(vec![0xc8, lo(s.value), hi(s.value), lo(l.value)]);
     }
 
@@ -767,6 +844,9 @@ pub fn encode_instruction(
             };
         }
         let target = evaluate_expression(target_toks, ctx);
+        if !opts.is_pass1 && !target.resolved {
+            return EncodeOutput::err(format!("cannot find label: {}", format_tokens(target_toks)));
+        }
 
         if opts.is_pass1 && !target.resolved && !opts.force_wide_jump {
             return EncodeOutput::ok(vec![opcode, 0x00]);
@@ -796,6 +876,12 @@ pub fn encode_instruction(
             _ => unreachable!(),
         };
         let target = evaluate_expression(&operand_groups[0], ctx);
+        if !opts.is_pass1 && !target.resolved {
+            return EncodeOutput::err(format!(
+                "cannot find label: {}",
+                format_tokens(&operand_groups[0])
+            ));
+        }
         if opts.is_pass1 && !target.resolved && !opts.force_wide_jump {
             return EncodeOutput::ok(vec![opcode, 0x00]);
         }
@@ -863,6 +949,9 @@ pub fn encode_instruction(
             Ok(o) => o,
             Err(e) => return EncodeOutput::err(e),
         };
+        if let Err(e) = check_operand_resolved(&op, stripped, opts.is_pass1, true) {
+            return EncodeOutput::err(e);
+        }
 
         return match op {
             ParsedOperand::FarPtr {
@@ -942,6 +1031,9 @@ pub fn encode_instruction(
             Ok(o) => o,
             Err(e) => return EncodeOutput::err(e),
         };
+        if let Err(e) = check_operand_resolved(&op, stripped, opts.is_pass1, true) {
+            return EncodeOutput::err(e);
+        }
 
         return match op {
             ParsedOperand::FarPtr {
@@ -971,11 +1063,20 @@ pub fn encode_instruction(
         };
     }
 
+    if let Some(fpu_out) = encode_fpu_instruction(m, operand_groups, ctx, opts) {
+        return fpu_out;
+    }
+
     // Parse remaining operands
     let mut ops = Vec::with_capacity(operand_groups.len());
     for grp in operand_groups {
         match parse_operand(grp, ctx) {
-            Ok(p) => ops.push(p),
+            Ok(p) => {
+                if let Err(e) = check_operand_resolved(&p, grp, opts.is_pass1, false) {
+                    return EncodeOutput::err(e);
+                }
+                ops.push(p);
+            }
             Err(e) => return EncodeOutput::err(e),
         }
     }
@@ -1763,10 +1864,6 @@ pub fn encode_instruction(
         };
     }
 
-    if let Some(fpu_out) = encode_fpu_instruction(&m, operand_groups, ctx, opts) {
-        return fpu_out;
-    }
-
     EncodeOutput::err(format!("Unknown or unsupported instruction '{}'", mnemonic_raw))
 }
 
@@ -1919,6 +2016,10 @@ fn encode_fpu_instruction(
                     Ok(o) => o,
                     Err(e) => return Some(EncodeOutput::err(e)),
                 };
+                if let Err(e) = check_operand_resolved(&op, &operand_groups[0], opts.is_pass1, false)
+                {
+                    return Some(EncodeOutput::err(e));
+                }
                 if let ParsedOperand::Mem(ref mem) = op {
                     let sz = mem.size.or(mem.sym_size).unwrap_or(4);
                     let pair = match mn {

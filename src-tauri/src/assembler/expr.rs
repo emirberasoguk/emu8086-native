@@ -270,16 +270,48 @@ impl<'a> Parser<'a> {
             self.unresolved = true;
             return 0;
         }
-        if t.kind == TokenKind::Ident && t.upper == "LOW" {
+        let next_is_unary_arg = self.tokens.get(self.pos + 1).is_some_and(|n| {
+            !matches!(
+                n.kind,
+                TokenKind::Plus
+                    | TokenKind::Minus
+                    | TokenKind::Star
+                    | TokenKind::Slash
+                    | TokenKind::Percent
+                    | TokenKind::Amp
+                    | TokenKind::Pipe
+                    | TokenKind::Caret
+                    | TokenKind::Shl
+                    | TokenKind::Shr
+                    | TokenKind::RParen
+                    | TokenKind::Comma
+                    | TokenKind::RBracket
+                    | TokenKind::Eq
+            )
+        });
+        if t.kind == TokenKind::Ident
+            && t.upper == "LOW"
+            && next_is_unary_arg
+            && self.ctx.lookup_symbol("LOW").is_none()
+        {
             self.consume();
             return self.parse_unary() & 0xff;
         }
-        if t.kind == TokenKind::Ident && t.upper == "HIGH" {
+        if t.kind == TokenKind::Ident
+            && t.upper == "HIGH"
+            && next_is_unary_arg
+            && self.ctx.lookup_symbol("HIGH").is_none()
+        {
             self.consume();
             return (self.parse_unary() >> 8) & 0xff;
         }
         if t.kind == TokenKind::Ident
             && (t.upper == "TYPE" || t.upper == "SIZE" || t.upper == "LENGTH")
+            && self
+                .tokens
+                .get(self.pos + 1)
+                .is_some_and(|n| n.kind == TokenKind::Ident)
+            && self.ctx.lookup_symbol(&t.upper).is_none()
         {
             let op = t.upper.clone();
             self.consume();
@@ -399,6 +431,25 @@ impl<'a> Parser<'a> {
                         return 0;
                     }
                 }
+            }
+
+            if ident_upper == "@DATA" {
+                if let Some(sym) = self.ctx.lookup_symbol("DATA") {
+                    if sym.kind == SymbolKind::Segment {
+                        self.reloc_seg_name = Some("DATA".to_string());
+                        return sym.segment_para as i64;
+                    }
+                }
+                return self.ctx.current_segment_para as i64;
+            }
+            if ident_upper == "@CODE" {
+                if let Some(sym) = self.ctx.lookup_symbol("CODE") {
+                    if sym.kind == SymbolKind::Segment {
+                        self.reloc_seg_name = Some("CODE".to_string());
+                        return sym.segment_para as i64;
+                    }
+                }
+                return self.ctx.current_segment_para as i64;
             }
 
             if let Some(sym) = self.ctx.lookup_symbol(&ident_upper) {

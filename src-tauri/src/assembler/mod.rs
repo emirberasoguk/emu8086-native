@@ -480,6 +480,24 @@ fn register_symbol(
     symbols_map.insert(key, info);
 }
 
+fn record_symbol_decl(
+    declared_in_pass: &mut std::collections::HashSet<String>,
+    pass_errors: &mut Vec<AssemblerError>,
+    is_pass1: bool,
+    line_num: usize,
+    name: &str,
+) {
+    let key = name.to_ascii_uppercase();
+    if !declared_in_pass.insert(key) && !is_pass1 {
+        pass_errors.push(AssemblerError {
+            line: line_num,
+            column: None,
+            message: format!("duplicate declaration of: {}", name),
+            severity: "error".to_string(),
+        });
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_pass(
     is_pass1: bool,
@@ -503,6 +521,7 @@ fn run_pass(
     let mut stop_assembly = false;
     let mut in_far_proc = false;
     let mut text_equs: HashMap<String, Vec<Token>> = HashMap::new();
+    let mut declared_in_pass: std::collections::HashSet<String> = std::collections::HashSet::new();
 
     let ensure_segment = |segments_map: &mut HashMap<String, SegmentState>,
                           segment_order: &mut Vec<String>,
@@ -1008,6 +1027,13 @@ fn run_pass(
             && tokens[1].upper == "PROC"
         {
             let proc_name = tokens[0].upper.clone();
+            record_symbol_decl(
+                &mut declared_in_pass,
+                &mut pass_errors,
+                is_pass1,
+                pl.line_num,
+                &proc_name,
+            );
             in_far_proc = tokens[2..].iter().any(|t| t.upper == "FAR");
             let seg = &segments_map[&active_seg_key];
             let seg_para = symbols_map
@@ -1050,6 +1076,16 @@ fn run_pass(
                 || tokens[1].kind == TokenKind::Eq)
         {
             let sym_name = tokens[0].upper.clone();
+            let is_reassignable = tokens[1].kind == TokenKind::Eq;
+            if !is_reassignable {
+                record_symbol_decl(
+                    &mut declared_in_pass,
+                    &mut pass_errors,
+                    is_pass1,
+                    pl.line_num,
+                    &sym_name,
+                );
+            }
             let rhs = &tokens[2..];
             let is_text_equ = tokens[1].kind == TokenKind::Ident
                 && tokens[1].upper == "EQU"
@@ -1112,6 +1148,13 @@ fn run_pass(
             && !is_register_name(&tokens[cursor].upper)
         {
             let lbl_name = tokens[cursor].upper.clone();
+            record_symbol_decl(
+                &mut declared_in_pass,
+                &mut pass_errors,
+                is_pass1,
+                pl.line_num,
+                &lbl_name,
+            );
             let seg = &segments_map[&active_seg_key];
             let seg_para = symbols_map
                 .get(&seg.name)
@@ -1142,6 +1185,13 @@ fn run_pass(
             && tokens[cursor + 1].upper == "LABEL"
         {
             let lbl_name = tokens[cursor].upper.clone();
+            record_symbol_decl(
+                &mut declared_in_pass,
+                &mut pass_errors,
+                is_pass1,
+                pl.line_num,
+                &lbl_name,
+            );
             let type_tok = tokens[cursor + 2].upper.as_str();
             let sz: u8 = match type_tok {
                 "BYTE" => 1,
@@ -1222,6 +1272,13 @@ fn run_pass(
                     }
                 }
                 if let Some(vname) = data_var_name {
+                    record_symbol_decl(
+                        &mut declared_in_pass,
+                        &mut pass_errors,
+                        is_pass1,
+                        pl.line_num,
+                        &vname,
+                    );
                     register_symbol(
                         symbols_map,
                         symbol_order,
