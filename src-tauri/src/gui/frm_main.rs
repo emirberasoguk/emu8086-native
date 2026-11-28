@@ -59,6 +59,7 @@ pub const EXAMPLES: [(&str, &str); 8] = [
 
 pub struct MainWindow {
     pub win: Win95Window,
+    pub new_tmpl_win: Win95Window,
     pub editor_tv: *mut GtkWidget,
     pub line_num_tv: *mut GtkWidget,
     pub output_tv: *mut GtkWidget,
@@ -189,8 +190,55 @@ impl MainWindow {
         add_class(taskbar_box, "win95-taskbar");
         gtk_box_pack_start(win.content_box, taskbar_box, GFALSE, GFALSE, 1);
 
+        // 7. Win95 "New - Choose Template" chooser window
+        let new_tmpl_win = Win95Window::new(
+            "new_template",
+            "New - Choose Template",
+            360,
+            250,
+            false,
+            None,
+        );
+        let tmpl_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
+        gtk_container_set_border_width(tmpl_box, 10);
+        let tmpl_hdr = new_label("Select a template for the new 8086 source file:");
+        gtk_label_set_xalign(tmpl_hdr, 0.0);
+        gtk_box_pack_start(tmpl_box, tmpl_hdr, GFALSE, GFALSE, 2);
+
+        let templates = [
+            ("COM template  (org 100h - simple .com)", 100usize),
+            ("EXE template  (data/code segments - .exe)", 101),
+            ("BIN template  (#make_bin# - raw binary)", 102),
+            ("BOOT template (#make_boot# - org 7C00h)", 103),
+            ("Empty workspace  (blank file)", 104),
+        ];
+        for (lbl, cmd_id) in templates {
+            let b = new_button(lbl);
+            gtk_box_pack_start(tmpl_box, b, GFALSE, GFALSE, 1);
+            connect_signal(
+                b,
+                "clicked",
+                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                    on_new_template_pick,
+                ),
+                cmd_id as gpointer,
+            );
+        }
+        let btn_cancel = new_button("Cancel");
+        gtk_box_pack_start(tmpl_box, btn_cancel, GFALSE, GFALSE, 6);
+        connect_signal(
+            btn_cancel,
+            "clicked",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_new_template_pick,
+            ),
+            0 as gpointer,
+        );
+        gtk_box_pack_start(new_tmpl_win.content_box, tmpl_box, GTRUE, GTRUE, 0);
+
         Self {
             win,
+            new_tmpl_win,
             editor_tv,
             line_num_tv,
             output_tv,
@@ -506,15 +554,45 @@ unsafe extern "C" fn on_taskbar_restore(_w: *mut GtkWidget, data: gpointer) {
     });
 }
 
+unsafe extern "C" fn on_new_template_pick(_w: *mut GtkWidget, data: gpointer) {
+    let cmd = data as usize;
+    with_app_mut(|app| {
+        app.main_win.new_tmpl_win.hide();
+    });
+    if cmd != 0 {
+        handle_main_cmd(cmd);
+    }
+}
+
 unsafe fn handle_main_cmd(cmd: usize) {
     with_app_mut(|app| match cmd {
-        0 | 100 => set_text_view_text(app.main_win.editor_tv, "org 100h\n\nmov ax, 1\nret\n"),
-        101 => set_text_view_text(
-            app.main_win.editor_tv,
-            "data segment\n    msg db 'Hello EXE!$'\nends\ncode segment\nstart:\n    mov ax, data\n    mov ds, ax\n    mov ah, 4Ch\n    int 21h\nends\nend start\n",
-        ),
-        102 => set_text_view_text(app.main_win.editor_tv, "#make_bin#\norg 0\nmov ax, 1234h\nhlt\n"),
-        103 => set_text_view_text(app.main_win.editor_tv, "#make_boot#\norg 7C00h\nmov ax, 0E41h\nint 10h\nhlt\n"),
+        0 => app.main_win.new_tmpl_win.present(),
+        100 => {
+            set_text_view_text(app.main_win.editor_tv, "org 100h\n\nmov ax, 1\nret\n");
+            set_label_text(app.main_win.status_lbl, "New: COM template (org 100h)");
+        }
+        101 => {
+            set_text_view_text(
+                app.main_win.editor_tv,
+                "data segment\n    msg db 'Hello EXE!$'\nends\n\ncode segment\nstart:\n    mov ax, data\n    mov ds, ax\n\n    mov ah, 4Ch\n    int 21h\nends\nend start\n",
+            );
+            set_label_text(app.main_win.status_lbl, "New: EXE template");
+        }
+        102 => {
+            set_text_view_text(app.main_win.editor_tv, "#make_bin#\norg 0\n\nmov ax, 1234h\nhlt\n");
+            set_label_text(app.main_win.status_lbl, "New: BIN template");
+        }
+        103 => {
+            set_text_view_text(
+                app.main_win.editor_tv,
+                "#make_boot#\norg 7C00h\n\nmov ax, 0E41h\nint 10h\nhlt\n",
+            );
+            set_label_text(app.main_win.status_lbl, "New: BOOT template (org 7C00h)");
+        }
+        104 => {
+            set_text_view_text(app.main_win.editor_tv, "");
+            set_label_text(app.main_win.status_lbl, "New: Empty workspace");
+        }
         1 => {
             let dlg = gtk_file_chooser_dialog_new(
                 cstr("Open Assembly File").as_ptr(),
