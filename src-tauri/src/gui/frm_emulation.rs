@@ -16,6 +16,7 @@ use crate::types::{phys_addr, CpuStatus};
 pub struct EmulationWindow {
     pub win: Win95Window,
     pub btn_run: *mut GtkWidget,
+    pub btn_run_lbl: *mut GtkWidget,
     pub delay_scale: *mut GtkWidget,
     pub delay_lbl: *mut GtkWidget,
 
@@ -67,13 +68,13 @@ impl EmulationWindow {
         Self::build_menus(menubar);
         gtk_box_pack_start(win.content_box, menubar, GFALSE, GFALSE, 0);
 
-        // 2. Execution Toolbar (only 4 clear controls: Step Back, Step, Run, Reset)
+        // 2. Execution Toolbar (only 4 clear controls with crisp Win95 Cairo icons)
         let tb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
         add_class(tb, "win95-toolbar");
-        let btn_back = new_button("Step Back");
-        let btn_step = new_button("Step");
-        let btn_run = new_button("Run");
-        let btn_reset = new_button("Reset");
+        let (btn_back, _) = emu_icon_button("Step Back", 0);
+        let (btn_step, _) = emu_icon_button("Step", 1);
+        let (btn_run, btn_run_lbl) = emu_icon_button("Run", 2);
+        let (btn_reset, _) = emu_icon_button("Reset", 3);
         let delay_lbl = new_label("Delay: 0ms");
         let delay_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.0, 500.0, 10.0);
         gtk_range_set_value(delay_scale, 0.0);
@@ -327,20 +328,20 @@ impl EmulationWindow {
 
         gtk_box_pack_start(win.content_box, body, GTRUE, GTRUE, 2);
 
-        // 4. Quick View Bar at bottom of emulator window
+        // 4. Quick View Bar at bottom of emulator window (with Win95 Cairo icons)
         let aux_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
         add_class(aux_bar, "win95-toolbar");
         gtk_box_pack_start(aux_bar, new_label("Quick View:"), GFALSE, GFALSE, 3);
         let aux_items = [
-            ("Screen", 6usize),
-            ("Flags", 4),
-            ("Stack", 2),
-            ("Vars", 1),
-            ("Memory", 7),
-            ("Source", 3),
+            ("Screen", 6usize, 10usize),
+            ("Flags", 4, 11),
+            ("Stack", 2, 12),
+            ("Vars", 1, 13),
+            ("Memory", 7, 14),
+            ("Source", 3, 15),
         ];
-        for (lbl, id) in aux_items {
-            let b = new_button(lbl);
+        for (lbl, id, icon_id) in aux_items {
+            let (b, _) = emu_icon_button(lbl, icon_id);
             gtk_box_pack_start(aux_bar, b, GFALSE, GFALSE, 1);
             connect_signal(
                 b,
@@ -362,6 +363,7 @@ impl EmulationWindow {
         Self {
             win,
             btn_run,
+            btn_run_lbl,
             delay_scale,
             delay_lbl,
             reg_ah,
@@ -481,10 +483,7 @@ impl EmulationWindow {
         set_entry_text(self.reg_ds, &format!("{:04X}", cpu.regs.ds));
         set_entry_text(self.reg_es, &format!("{:04X}", cpu.regs.es));
 
-        gtk_button_set_label(
-            self.btn_run,
-            cstr(if running { "Stop" } else { "Run" }).as_ptr(),
-        );
+        set_label_text(self.btn_run_lbl, if running { "Stop" } else { "Run" });
 
         // Update memory preview
         let (seg, off) =
@@ -534,6 +533,171 @@ impl EmulationWindow {
 
         gtk_widget_queue_draw(self.disasm_canvas);
     }
+}
+
+unsafe fn emu_icon_button(label: &str, icon_id: usize) -> (*mut GtkWidget, *mut GtkWidget) {
+    let b = gtk_button_new();
+    let hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    let da = gtk_drawing_area_new();
+    gtk_widget_set_size_request(da, 14, 14);
+    connect_signal(
+        da,
+        "draw",
+        std::mem::transmute::<
+            unsafe extern "C" fn(*mut GtkWidget, *mut cairo_t, gpointer) -> gboolean,
+            GCallback,
+        >(draw_emu_icon),
+        icon_id as gpointer,
+    );
+    let lbl = new_label(label);
+    gtk_box_pack_start(hbox, da, GFALSE, GFALSE, 1);
+    gtk_box_pack_start(hbox, lbl, GFALSE, GFALSE, 1);
+    gtk_container_add(b, hbox);
+    (b, lbl)
+}
+
+unsafe extern "C" fn draw_emu_icon(
+    _w: *mut GtkWidget,
+    cr: *mut cairo_t,
+    data: gpointer,
+) -> gboolean {
+    let id = data as usize;
+    cairo_set_line_width(cr, 1.3);
+    match id {
+        // 0: Step Back (left bar + left arrow in Win95 navy)
+        0 => {
+            cairo_set_source_rgb(cr, 0.0, 0.0, 0.55);
+            cairo_rectangle(cr, 2.0, 2.5, 2.0, 9.0);
+            cairo_fill(cr);
+            cairo_move_to(cr, 12.0, 2.5);
+            cairo_line_to(cr, 5.0, 7.0);
+            cairo_line_to(cr, 12.0, 11.5);
+            cairo_line_to(cr, 12.0, 2.5);
+            cairo_fill(cr);
+        }
+        // 1: Step Next (right arrow + right bar in Win95 navy)
+        1 => {
+            cairo_set_source_rgb(cr, 0.0, 0.0, 0.55);
+            cairo_move_to(cr, 2.0, 2.5);
+            cairo_line_to(cr, 9.0, 7.0);
+            cairo_line_to(cr, 2.0, 11.5);
+            cairo_line_to(cr, 2.0, 2.5);
+            cairo_fill(cr);
+            cairo_rectangle(cr, 10.0, 2.5, 2.0, 9.0);
+            cairo_fill(cr);
+        }
+        // 2: Run (classic green play triangle)
+        2 => {
+            cairo_set_source_rgb(cr, 0.0, 0.52, 0.0);
+            cairo_move_to(cr, 3.0, 2.0);
+            cairo_line_to(cr, 12.0, 7.0);
+            cairo_line_to(cr, 3.0, 12.0);
+            cairo_line_to(cr, 3.0, 2.0);
+            cairo_fill(cr);
+        }
+        // 3: Reset (circular rewind arrow in steel blue)
+        3 => {
+            cairo_set_source_rgb(cr, 0.05, 0.32, 0.65);
+            cairo_set_line_width(cr, 1.7);
+            cairo_arc(cr, 7.2, 7.2, 4.3, 0.6, 5.4);
+            cairo_stroke(cr);
+            cairo_move_to(cr, 2.5, 5.5);
+            cairo_line_to(cr, 5.8, 2.0);
+            cairo_line_to(cr, 6.8, 6.2);
+            cairo_fill(cr);
+        }
+        // 10: Screen (mini CRT monitor)
+        10 => {
+            cairo_set_source_rgb(cr, 0.35, 0.35, 0.4);
+            cairo_rectangle(cr, 1.5, 1.5, 11.0, 8.5);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.05, 0.08, 0.05);
+            cairo_rectangle(cr, 2.7, 2.7, 8.6, 6.0);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.25, 0.85, 0.25);
+            cairo_rectangle(cr, 4.0, 4.2, 4.5, 1.2);
+            cairo_rectangle(cr, 4.0, 6.2, 3.0, 1.2);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.35, 0.35, 0.4);
+            cairo_rectangle(cr, 5.5, 10.0, 3.0, 1.6);
+            cairo_rectangle(cr, 3.5, 11.5, 7.0, 1.4);
+            cairo_fill(cr);
+        }
+        // 11: Flags (pole + crimson flag)
+        11 => {
+            cairo_set_source_rgb(cr, 0.2, 0.2, 0.2);
+            cairo_rectangle(cr, 2.5, 1.5, 1.5, 11.5);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.78, 0.12, 0.12);
+            cairo_move_to(cr, 4.0, 2.0);
+            cairo_line_to(cr, 12.2, 4.2);
+            cairo_line_to(cr, 4.0, 7.5);
+            cairo_fill(cr);
+        }
+        // 12: Stack (StackOverflow-style tray + stacked bars)
+        12 => {
+            cairo_set_source_rgb(cr, 0.35, 0.35, 0.38);
+            cairo_rectangle(cr, 2.0, 8.0, 1.5, 4.5);
+            cairo_rectangle(cr, 10.5, 8.0, 1.5, 4.5);
+            cairo_rectangle(cr, 2.0, 11.0, 10.0, 1.5);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.82, 0.42, 0.05);
+            cairo_rectangle(cr, 4.3, 8.8, 5.4, 1.4);
+            cairo_rectangle(cr, 4.5, 6.4, 5.4, 1.4);
+            cairo_rectangle(cr, 5.0, 4.0, 5.2, 1.4);
+            cairo_rectangle(cr, 5.8, 1.8, 4.8, 1.3);
+            cairo_fill(cr);
+        }
+        // 13: Vars (small data grid / label)
+        13 => {
+            cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+            cairo_rectangle(cr, 1.8, 2.0, 10.4, 10.0);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.0, 0.0, 0.55);
+            cairo_rectangle(cr, 1.8, 2.0, 10.4, 3.0);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.25, 0.25, 0.3);
+            cairo_set_line_width(cr, 1.0);
+            cairo_rectangle(cr, 1.8, 2.0, 10.4, 10.0);
+            cairo_stroke(cr);
+            cairo_move_to(cr, 6.5, 5.0);
+            cairo_line_to(cr, 6.5, 12.0);
+            cairo_move_to(cr, 1.8, 8.5);
+            cairo_line_to(cr, 12.2, 8.5);
+            cairo_stroke(cr);
+        }
+        // 14: Memory (IC chip with pins)
+        14 => {
+            cairo_set_source_rgb(cr, 0.25, 0.28, 0.32);
+            cairo_rectangle(cr, 3.5, 2.5, 7.0, 9.0);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.72, 0.72, 0.76);
+            cairo_rectangle(cr, 5.0, 4.0, 4.0, 2.0);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.2, 0.2, 0.22);
+            for py in [3.5, 6.5, 9.5] {
+                cairo_rectangle(cr, 1.2, py, 2.3, 1.2);
+                cairo_rectangle(cr, 10.5, py, 2.3, 1.2);
+            }
+            cairo_fill(cr);
+        }
+        // 15: Source (document page with code lines)
+        _ => {
+            cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+            cairo_rectangle(cr, 2.5, 1.5, 9.0, 11.0);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.2, 0.2, 0.25);
+            cairo_set_line_width(cr, 1.0);
+            cairo_rectangle(cr, 2.5, 1.5, 9.0, 11.0);
+            cairo_stroke(cr);
+            cairo_set_source_rgb(cr, 0.0, 0.25, 0.65);
+            cairo_rectangle(cr, 4.2, 3.8, 5.2, 1.2);
+            cairo_rectangle(cr, 4.2, 6.3, 3.8, 1.2);
+            cairo_rectangle(cr, 4.2, 8.8, 5.6, 1.2);
+            cairo_fill(cr);
+        }
+    }
+    GFALSE
 }
 
 unsafe extern "C" fn on_emu_reload(_w: *mut GtkWidget, _data: gpointer) {
