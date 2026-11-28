@@ -87,15 +87,16 @@ impl MainWindow {
         let tb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
         add_class(tb, "win95-toolbar");
         let btns = [
-            ("New", 0usize),
-            ("Open", 1),
-            ("Save", 2),
-            ("Compile", 3),
-            ("Emulate", 5),
-            ("ASCII Table", 8),
+            ("New", 0usize, "Create a new 8086 source file (choose template)"),
+            ("Open", 1, "Open an existing .asm source file"),
+            ("Save", 2, "Save current source code to disk"),
+            ("Compile", 3, "Assemble source code without opening emulator"),
+            ("Emulate", 5, "Assemble and launch the 8086 emulator"),
+            ("ASCII Table", 8, "Open IBM PC CP437 / ASCII character table"),
         ];
-        for (lbl, id) in btns {
+        for (lbl, id, tip) in btns {
             let b = Self::icon_button(lbl, id);
+            gtk_widget_set_tooltip_text(b, cstr(tip).as_ptr());
             gtk_box_pack_start(tb, b, GFALSE, GFALSE, 1);
             connect_signal(
                 b,
