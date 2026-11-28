@@ -86,7 +86,7 @@ impl NativeGuiApp {
             last_asm: None,
             last_source: String::new(),
             running: false,
-            step_delay_ms: 50,
+            step_delay_ms: 0,
             run_timer_id: None,
             main_win,
             emu_win,
@@ -229,6 +229,32 @@ impl NativeGuiApp {
         if self.running {
             return;
         }
+        // If previous execution already halted or errored, restart cleanly from the loaded program
+        if matches!(self.cpu.status, CpuStatus::Halted | CpuStatus::Error) {
+            self.cpu.reload();
+            self.devices.reset(&mut self.cpu.port_bus, true);
+        }
+
+        // Delay == 0ms: execute all remaining steps immediately in one go (up to 100k safety cap)
+        if self.step_delay_ms == 0 {
+            let cond_opt = if self.cpu.stop_condition.enabled {
+                Some(self.cpu.stop_condition.expression.clone())
+            } else {
+                None
+            };
+            let res = self.cpu.run_batch_with_condition(100_000, cond_opt.as_deref());
+            self.devices.tick_all_once(&mut self.cpu.port_bus);
+            self.auto_open_port_devices();
+            if res.status == CpuStatus::Error {
+                if let Some(ref err) = res.error {
+                    set_text_view_text(self.main_win.output_tv, err);
+                    set_label_text(self.main_win.status_lbl, "Runtime Error (see dialog/output)");
+                    g_timeout_add(1, on_show_runtime_error_dialog, std::ptr::null_mut());
+                }
+            }
+            return;
+        }
+
         self.running = true;
         let interval = self.step_delay_ms.max(10);
         let id = g_timeout_add(interval, on_run_tick, std::ptr::null_mut());

@@ -67,37 +67,27 @@ impl EmulationWindow {
         Self::build_menus(menubar);
         gtk_box_pack_start(win.content_box, menubar, GFALSE, GFALSE, 0);
 
-        // 2. Execution Toolbar
+        // 2. Execution Toolbar (only 4 clear controls: Step Back, Step, Run, Reset)
         let tb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
         add_class(tb, "win95-toolbar");
-        let btn_reload = new_button("Reload");
         let btn_back = new_button("Step Back");
         let btn_step = new_button("Step");
-        let btn_over = new_button("Step Over");
         let btn_run = new_button("Run");
         let btn_reset = new_button("Reset");
-        let delay_lbl = new_label("Delay: 50ms");
+        let delay_lbl = new_label("Delay: 0ms");
         let delay_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.0, 500.0, 10.0);
-        gtk_range_set_value(delay_scale, 50.0);
+        gtk_range_set_value(delay_scale, 0.0);
         gtk_scale_set_draw_value(delay_scale, GFALSE);
         gtk_widget_set_size_request(delay_scale, 110, 20);
 
-        for b in [btn_reload, btn_back, btn_step, btn_over, btn_run, btn_reset] {
-            gtk_box_pack_start(tb, b, GFALSE, GFALSE, 1);
+        for b in [btn_back, btn_step, btn_run, btn_reset] {
+            gtk_box_pack_start(tb, b, GFALSE, GFALSE, 2);
         }
         gtk_box_pack_start(tb, gtk_separator_new(GTK_ORIENTATION_VERTICAL), GFALSE, GFALSE, 4);
         gtk_box_pack_start(tb, delay_lbl, GFALSE, GFALSE, 2);
         gtk_box_pack_start(tb, delay_scale, GFALSE, GFALSE, 2);
         gtk_box_pack_start(win.content_box, tb, GFALSE, GFALSE, 0);
 
-        connect_signal(
-            btn_reload,
-            "clicked",
-            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                on_emu_reload,
-            ),
-            std::ptr::null_mut(),
-        );
         connect_signal(
             btn_back,
             "clicked",
@@ -111,14 +101,6 @@ impl EmulationWindow {
             "clicked",
             std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
                 on_emu_step,
-            ),
-            std::ptr::null_mut(),
-        );
-        connect_signal(
-            btn_over,
-            "clicked",
-            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                on_emu_step_over,
             ),
             std::ptr::null_mut(),
         );
@@ -146,32 +128,6 @@ impl EmulationWindow {
             ),
             std::ptr::null_mut(),
         );
-
-        // 3. Compact Quick-Inspect Bar (6 most-used views; all views & devices are in Inspect / Devices menus)
-        let aux_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
-        add_class(aux_bar, "win95-toolbar");
-        gtk_box_pack_start(aux_bar, new_label("Quick View:"), GFALSE, GFALSE, 3);
-        let aux_items = [
-            ("Screen", 6usize),
-            ("Flags", 4),
-            ("Stack", 2),
-            ("Vars", 1),
-            ("Memory", 7),
-            ("Source", 3),
-        ];
-        for (lbl, id) in aux_items {
-            let b = new_button(lbl);
-            gtk_box_pack_start(aux_bar, b, GFALSE, GFALSE, 1);
-            connect_signal(
-                b,
-                "clicked",
-                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                    on_aux_open,
-                ),
-                id as gpointer,
-            );
-        }
-        gtk_box_pack_start(win.content_box, aux_bar, GFALSE, GFALSE, 0);
 
         // 5. 3-Column Body
         let body = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
@@ -371,7 +327,33 @@ impl EmulationWindow {
 
         gtk_box_pack_start(win.content_box, body, GTRUE, GTRUE, 2);
 
-        // 6. Status Bar
+        // 4. Quick View Bar at bottom of emulator window
+        let aux_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
+        add_class(aux_bar, "win95-toolbar");
+        gtk_box_pack_start(aux_bar, new_label("Quick View:"), GFALSE, GFALSE, 3);
+        let aux_items = [
+            ("Screen", 6usize),
+            ("Flags", 4),
+            ("Stack", 2),
+            ("Vars", 1),
+            ("Memory", 7),
+            ("Source", 3),
+        ];
+        for (lbl, id) in aux_items {
+            let b = new_button(lbl);
+            gtk_box_pack_start(aux_bar, b, GFALSE, GFALSE, 1);
+            connect_signal(
+                b,
+                "clicked",
+                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                    on_aux_open,
+                ),
+                id as gpointer,
+            );
+        }
+        gtk_box_pack_start(win.content_box, aux_bar, GFALSE, GFALSE, 1);
+
+        // 5. Status Bar
         let status_lbl = new_label("Status: Ready | Steps: 0 | CS:IP = 0700:0100");
         add_class(status_lbl, "win95-status");
         gtk_label_set_xalign(status_lbl, 0.0);
@@ -414,11 +396,9 @@ impl EmulationWindow {
                 "Emulation",
                 vec![
                     ("Run / Stop", 23usize),
-                    ("Single Step", 20),
-                    ("Step Over", 21),
-                    ("Step Back", 22),
-                    ("Reload Program", 1),
-                    ("Reset CPU", 2),
+                    ("Step (Next)", 20),
+                    ("Step Back (Previous)", 22),
+                    ("Reset Program", 2),
                     ("Close Emulator", 3),
                 ],
             ),
@@ -503,7 +483,7 @@ impl EmulationWindow {
 
         gtk_button_set_label(
             self.btn_run,
-            cstr(if running { "stop" } else { "run" }).as_ptr(),
+            cstr(if running { "Stop" } else { "Run" }).as_ptr(),
         );
 
         // Update memory preview
@@ -608,8 +588,12 @@ unsafe extern "C" fn on_emu_run_toggle(_w: *mut GtkWidget, _data: gpointer) {
 unsafe extern "C" fn on_emu_reset(_w: *mut GtkWidget, _data: gpointer) {
     with_app_mut(|app| {
         app.stop_running();
-        app.cpu.reset();
+        app.cpu.reload();
         app.devices.reset(&mut app.cpu.port_bus, true);
+        set_entry_text(
+            app.emu_win.disasm_addr_entry,
+            &format!("{:04X}:{:04X}", app.cpu.regs.cs, app.cpu.regs.ip),
+        );
         app.refresh_all();
     });
 }
@@ -618,7 +602,7 @@ unsafe extern "C" fn on_delay_changed(w: *mut GtkWidget, _data: gpointer) {
     let val = gtk_range_get_value(w) as u32;
     with_app_mut(|app| {
         app.step_delay_ms = val;
-        set_label_text(app.emu_win.delay_lbl, &format!("delay: {}ms", val));
+        set_label_text(app.emu_win.delay_lbl, &format!("Delay: {}ms", val));
     });
 }
 
