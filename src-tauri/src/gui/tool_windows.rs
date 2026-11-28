@@ -5,7 +5,7 @@
 //! - `frmOptions` ("options")
 //! - `frmAbout` ("about emu8086 v4.08 - Pure Rust Native Win95 Edition")
 
-use crate::gui::cp437_font::draw_cp437_char;
+use crate::gui::cp437_font::{cp437_unicode, draw_cp437_char};
 use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::with_app_mut;
@@ -452,10 +452,18 @@ unsafe extern "C" fn on_ascii_click(
     let col = (((*ev).x / (w / 16.0)) as usize).min(15);
     let row = (((*ev).y / (h / 16.0)) as usize).min(15);
     let code = (row * 16 + col) as u8;
-    let ch_str = if (0x20..=0x7E).contains(&code) {
-        format!("'{}'", code as char)
-    } else {
-        "control/extended".to_string()
+    let ch_str = match code {
+        0x00 => "NUL".to_string(),
+        0x07 => format!("'{}' (BEL)", cp437_unicode(code)),
+        0x08 => format!("'{}' (BS)", cp437_unicode(code)),
+        0x09 => format!("'{}' (TAB)", cp437_unicode(code)),
+        0x0A => format!("'{}' (LF)", cp437_unicode(code)),
+        0x0D => format!("'{}' (CR)", cp437_unicode(code)),
+        0x1B => format!("'{}' (ESC)", cp437_unicode(code)),
+        0x20 => "' ' (SPACE)".to_string(),
+        0x7F => format!("'{}' (DEL)", cp437_unicode(code)),
+        0xFF => "NBSP".to_string(),
+        _ => format!("'{}'", cp437_unicode(code)),
     };
     with_app_mut(|app| {
         set_label_text(
