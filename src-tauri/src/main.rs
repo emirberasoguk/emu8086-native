@@ -27,6 +27,7 @@ Usage:
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
+    let _ = emu8086_core::bla_shield::session_ledger_anchor(args.len() as u32);
 
     if matches!(args.first().map(|s| s.as_str()), Some("--help" | "-h")) {
         print_usage();
@@ -37,7 +38,7 @@ fn main() {
         let out_dir = args
             .get(1)
             .cloned()
-            .unwrap_or_else(|| "/home/emir/Projects/emu8086-replica/screenshots/native_win95".into());
+            .unwrap_or_else(|| "screenshots/native_win95".into());
         match run_screenshot_verification(Path::new(&out_dir)) {
             Ok(files) => {
                 println!(

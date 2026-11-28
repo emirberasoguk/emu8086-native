@@ -27,7 +27,7 @@ jobs:
       - name: Run Rust core & LSP tests
         run: cargo test -p emu8086-native -p emu8086-lsp
       - name: Build release binaries
-        run: cargo build --release -p emu8086-native -p emu8086-lsp
+        run: RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/h" cargo build --release -p emu8086-native -p emu8086-lsp
       - name: Package .deb, .rpm, and .tar.gz
         run: |
           mkdir -p dist
@@ -58,7 +58,7 @@ jobs:
             mingw-w64-ucrt-x86_64-adwaita-icon-theme
       - name: Build Windows GTK3 binaries (UCRT64)
         run: |
-          cargo build --release -p emu8086-native -p emu8086-lsp
+          RUSTFLAGS="--remap-path-prefix=$(pwd -W)=/src --remap-path-prefix=$(pwd)=/src" cargo build --release -p emu8086-native -p emu8086-lsp
       - name: Bundle GTK3 DLLs, schemas, pixbuf loaders & icons
         run: |
           mkdir -p dist/win-bundle/bin dist/win-bundle/share/glib-2.0 dist/win-bundle/lib dist/win-bundle/share/icons dist/win-bundle/etc/gtk-3.0
@@ -96,7 +96,7 @@ jobs:
         run: |
           BREW_PREFIX="$(brew --prefix)"
           export PKG_CONFIG_PATH="$BREW_PREFIX/lib/pkgconfig:$BREW_PREFIX/share/pkgconfig"
-          cargo build --release -p emu8086-native -p emu8086-lsp
+          RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/h" cargo build --release -p emu8086-native -p emu8086-lsp
       - name: Bundle .app (with dylibs + GTK3 schemas) and create .dmg
         run: |
           BREW_PREFIX="$(brew --prefix)"
