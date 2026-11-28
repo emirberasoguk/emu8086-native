@@ -70,13 +70,13 @@ impl EmulationWindow {
         // 2. Execution Toolbar
         let tb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
         add_class(tb, "win95-toolbar");
-        let btn_reload = new_button("reload");
-        let btn_back = new_button("step back");
-        let btn_step = new_button("single step");
-        let btn_over = new_button("step over");
-        let btn_run = new_button("run");
-        let btn_reset = new_button("reset");
-        let delay_lbl = new_label("delay: 50ms");
+        let btn_reload = new_button("Reload");
+        let btn_back = new_button("Step Back");
+        let btn_step = new_button("Step");
+        let btn_over = new_button("Step Over");
+        let btn_run = new_button("Run");
+        let btn_reset = new_button("Reset");
+        let delay_lbl = new_label("Delay: 50ms");
         let delay_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.0, 500.0, 10.0);
         gtk_range_set_value(delay_scale, 50.0);
         gtk_scale_set_draw_value(delay_scale, GFALSE);
@@ -147,22 +147,17 @@ impl EmulationWindow {
             std::ptr::null_mut(),
         );
 
-        // 3. Aux Quick-Launch Bar
-        let aux_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+        // 3. Compact Quick-Inspect Bar (6 most-used views; all views & devices are in Inspect / Devices menus)
+        let aux_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
         add_class(aux_bar, "win95-toolbar");
+        gtk_box_pack_start(aux_bar, new_label("Quick View:"), GFALSE, GFALSE, 3);
         let aux_items = [
-            ("debug", 0usize),
-            ("vars", 1),
-            ("stack", 2),
-            ("source", 3),
-            ("flags", 4),
-            ("ALU", 5),
-            ("screen", 6),
-            ("memory", 7),
-            ("FPU", 8),
-            ("symbols", 9),
-            ("listing", 10),
-            ("condition", 11),
+            ("Screen", 6usize),
+            ("Flags", 4),
+            ("Stack", 2),
+            ("Vars", 1),
+            ("Memory", 7),
+            ("Source", 3),
         ];
         for (lbl, id) in aux_items {
             let b = new_button(lbl);
@@ -177,34 +172,6 @@ impl EmulationWindow {
             );
         }
         gtk_box_pack_start(win.content_box, aux_bar, GFALSE, GFALSE, 0);
-
-        // 4. Virtual Devices Quick-Launch Bar
-        let dev_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
-        add_class(dev_bar, "win95-toolbar");
-        gtk_box_pack_start(dev_bar, new_label("Devices:"), GFALSE, GFALSE, 3);
-        let devs = [
-            ("LED Display", 0usize),
-            ("Traffic Lights", 1),
-            ("Stepper Motor", 2),
-            ("Thermometer", 3),
-            ("Robot", 4),
-            ("Printer", 5),
-            ("Simple I/O", 6),
-            ("VGA State", 7),
-        ];
-        for (lbl, id) in devs {
-            let b = new_button(lbl);
-            gtk_box_pack_start(dev_bar, b, GFALSE, GFALSE, 1);
-            connect_signal(
-                b,
-                "clicked",
-                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                    on_dev_open,
-                ),
-                id as gpointer,
-            );
-        }
-        gtk_box_pack_start(win.content_box, dev_bar, GFALSE, GFALSE, 0);
 
         // 5. 3-Column Body
         let body = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
@@ -443,12 +410,57 @@ impl EmulationWindow {
 
     unsafe fn build_menus(menubar: *mut GtkWidget) {
         let top_menus = [
-            ("file", vec![("Reload", 1usize), ("Reset CPU", 2), ("Hide Emulator", 3)]),
-            ("math", vec![("Multi Base Calculator", 10), ("Base Convertor", 11)]),
-            ("debug", vec![("Single Step", 20), ("Step Over", 21), ("Step Back", 22), ("Run / Stop", 23), ("Debug Log (debug.exe)", 24), ("Stop on Condition", 25)]),
-            ("view", vec![("Screen (80x25)", 30), ("Flags", 31), ("Stack", 32), ("Variables", 33), ("Memory", 34), ("ALU", 35), ("FPU", 36), ("Original Source", 37), ("Symbol Table", 38), ("Listing", 39)]),
-            ("virtual devices", vec![("LED Display", 50), ("Traffic Lights", 51), ("Stepper Motor", 52), ("Thermometer", 53), ("Robot", 54), ("Printer", 55), ("Simple I/O", 56), ("VGA State", 57)]),
-            ("help", vec![("About emu8086", 90)]),
+            (
+                "Emulation",
+                vec![
+                    ("Run / Stop", 23usize),
+                    ("Single Step", 20),
+                    ("Step Over", 21),
+                    ("Step Back", 22),
+                    ("Reload Program", 1),
+                    ("Reset CPU", 2),
+                    ("Close Emulator", 3),
+                ],
+            ),
+            (
+                "Inspect",
+                vec![
+                    ("Screen (80x25)", 30),
+                    ("Flags", 31),
+                    ("Stack", 32),
+                    ("Variables", 33),
+                    ("Memory", 34),
+                    ("ALU", 35),
+                    ("FPU (8087)", 36),
+                    ("Original Source", 37),
+                    ("Symbol Table", 38),
+                    ("Listing", 39),
+                    ("Debug Log", 24),
+                    ("Stop Condition", 25),
+                ],
+            ),
+            (
+                "Devices",
+                vec![
+                    ("LED Display (Port 199)", 50),
+                    ("Traffic Lights (Port 4)", 51),
+                    ("Stepper Motor (Port 7)", 52),
+                    ("Thermometer (Port 125/127)", 53),
+                    ("Robot (Port 9-11)", 54),
+                    ("Printer (Port 130)", 55),
+                    ("Simple I/O (Port 110/112)", 56),
+                    ("VGA Graphics (Mode 13h)", 57),
+                ],
+            ),
+            (
+                "Tools",
+                vec![
+                    ("ASCII Table (CP437)", 12),
+                    ("Calculator", 10),
+                    ("Base Convertor", 11),
+                ],
+            ),
+            ("Help", vec![("About emu8086", 90)]),
         ];
         for (title, items) in top_menus {
             let root = new_menu_item(title);
@@ -821,33 +833,36 @@ unsafe extern "C" fn on_disasm_click(
 
 unsafe extern "C" fn on_emu_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
     let cmd = data as usize;
-    with_app_mut(|app| match cmd {
+    match cmd {
         1 => on_emu_reload(std::ptr::null_mut(), std::ptr::null_mut()),
         2 => on_emu_reset(std::ptr::null_mut(), std::ptr::null_mut()),
-        3 => {
-            app.stop_running();
-            app.emu_win.win.hide();
-        }
-        10 => app.tools.evaluator.present(),
-        11 => app.tools.convertor.present(),
         20 => on_emu_step(std::ptr::null_mut(), std::ptr::null_mut()),
         21 => on_emu_step_over(std::ptr::null_mut(), std::ptr::null_mut()),
         22 => on_emu_step_back(std::ptr::null_mut(), std::ptr::null_mut()),
         23 => on_emu_run_toggle(std::ptr::null_mut(), std::ptr::null_mut()),
-        24 => app.aux.debug_win.present(),
-        25 => app.aux.cond_win.present(),
-        30 => app.screen_win.win.present(),
-        31 => app.aux.flags_win.present(),
-        32 => app.aux.stack_win.present(),
-        33 => app.aux.vars_win.present(),
-        34 => app.aux.mem_win.present(),
-        35 => app.aux.alu_win.present(),
-        36 => app.aux.fpu_win.present(),
-        37 => app.aux.orig_win.present(),
-        38 => app.aux.sym_win.present(),
-        39 => app.aux.list_win.present(),
         50..=57 => on_dev_open(std::ptr::null_mut(), (cmd - 50) as gpointer),
-        90 => app.tools.about_win.present(),
-        _ => {}
-    });
+        _ => with_app_mut(|app| match cmd {
+            3 => {
+                app.stop_running();
+                app.emu_win.win.hide();
+            }
+            10 => app.tools.evaluator.present(),
+            11 => app.tools.convertor.present(),
+            12 => app.tools.ascii_win.present(),
+            24 => app.aux.debug_win.present(),
+            25 => app.aux.cond_win.present(),
+            30 => app.screen_win.win.present(),
+            31 => app.aux.flags_win.present(),
+            32 => app.aux.stack_win.present(),
+            33 => app.aux.vars_win.present(),
+            34 => app.aux.mem_win.present(),
+            35 => app.aux.alu_win.present(),
+            36 => app.aux.fpu_win.present(),
+            37 => app.aux.orig_win.present(),
+            38 => app.aux.sym_win.present(),
+            39 => app.aux.list_win.present(),
+            90 => app.tools.about_win.present(),
+            _ => {}
+        }),
+    }
 }

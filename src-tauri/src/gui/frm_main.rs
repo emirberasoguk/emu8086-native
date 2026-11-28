@@ -81,21 +81,16 @@ impl MainWindow {
         Self::build_menus(menubar);
         gtk_box_pack_start(win.content_box, menubar, GFALSE, GFALSE, 0);
 
-        // 2. Win95 Toolbar with Cairo 16x16 pixel icons
-        let tb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+        // 2. Clean Win95 Toolbar (core actions only; secondary tools live in Tools menu)
+        let tb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
         add_class(tb, "win95-toolbar");
         let btns = [
-            ("new", 0usize),
-            ("open", 1),
-            ("save", 2),
-            ("compile", 3),
-            ("emulate", 4),
-            ("compile & emulate", 5),
-            ("calculator", 6),
-            ("convertor", 7),
-            ("ascii", 8),
-            ("options", 9),
-            ("about", 10),
+            ("New", 0usize),
+            ("Open", 1),
+            ("Save", 2),
+            ("Compile", 3),
+            ("Emulate", 5),
+            ("ASCII Table", 8),
         ];
         for (lbl, id) in btns {
             let b = Self::icon_button(lbl, id);
@@ -188,13 +183,13 @@ impl MainWindow {
 
     unsafe fn build_menus(menubar: *mut GtkWidget) {
         // File menu
-        let m_file = new_menu_item("file");
+        let m_file = new_menu_item("File");
         let sub_file = gtk_menu_new();
         let f_items = [
-            ("New COM Template", 100usize),
-            ("New EXE Template", 101),
-            ("New BIN Template", 102),
-            ("New BOOT Template", 103),
+            ("New COM (.com)", 100usize),
+            ("New EXE (.exe)", 101),
+            ("New BIN (.bin)", 102),
+            ("New Boot Sector", 103),
             ("Open .asm...", 1),
             ("Save .asm...", 2),
             ("Exit", 99),
@@ -231,13 +226,27 @@ impl MainWindow {
         gtk_menu_item_set_submenu(m_file, sub_file);
         gtk_menu_shell_append(menubar, m_file);
 
-        // Assembler / Emulator / Math / ASCII / Help
+        // Simplified top-level menus: Run / Tools / Help
         let other = [
-            ("assembler", vec![("Compile", 3usize), ("Compile and Emulate (F5)", 5)]),
-            ("emulator", vec![("Show Emulator", 4), ("Show Screen (80x25)", 20)]),
-            ("math", vec![("Multi Base Calculator", 6), ("Base Convertor", 7)]),
-            ("ascii codes", vec![("ASCII Codes (CP437)", 8)]),
-            ("help", vec![("Options", 9), ("About emu8086", 10)]),
+            (
+                "Run",
+                vec![
+                    ("Compile Only", 3usize),
+                    ("Compile & Emulate", 5),
+                    ("Open Emulator Window", 4),
+                    ("Open Screen (80x25)", 20),
+                ],
+            ),
+            (
+                "Tools",
+                vec![
+                    ("ASCII Table (CP437)", 8),
+                    ("Calculator", 6),
+                    ("Base Convertor", 7),
+                    ("Options", 9),
+                ],
+            ),
+            ("Help", vec![("About emu8086", 10)]),
         ];
         for (title, items) in other {
             let root = new_menu_item(title);
