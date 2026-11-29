@@ -9,7 +9,7 @@ use std::rc::Rc;
 const WIN95_CSS: &str = r#"
 * {
     border-radius: 0px;
-    font-family: "Tahoma", "MS Sans Serif", "DejaVu Sans", sans-serif;
+    font-family: "Helvetica Neue", "Tahoma", "MS Sans Serif", "DejaVu Sans", sans-serif;
     font-size: 11px;
     box-shadow: none;
     text-shadow: none;
@@ -180,7 +180,7 @@ entry {
     border-bottom: 2px solid #FFFFFF;
     padding: 2px 4px;
     min-height: 20px;
-    font-family: "DejaVu Sans Mono", "Courier New", monospace;
+    font-family: "Menlo", "Consolas", "DejaVu Sans Mono", "Courier New", monospace;
     font-size: 11px;
 }
 
@@ -189,7 +189,7 @@ textview, textview text, textview text:focus {
     color: #000000;
     caret-color: #000000;
     -gtk-cursor-aspect-ratio: 0.08;
-    font-family: "DejaVu Sans Mono", "Courier New", monospace;
+    font-family: "Menlo", "Consolas", "DejaVu Sans Mono", "Courier New", monospace;
     font-size: 12px;
 }
 
@@ -201,7 +201,7 @@ textview, textview text, textview text:focus {
 .win95-gutter, .win95-gutter text {
     background-color: #D4D0C8;
     color: #404040;
-    font-family: "DejaVu Sans Mono", "Courier New", monospace;
+    font-family: "Menlo", "Consolas", "DejaVu Sans Mono", "Courier New", monospace;
     font-size: 12px;
 }
 
@@ -217,7 +217,7 @@ checkbutton {
 }
 
 .mono {
-    font-family: "DejaVu Sans Mono", "Courier New", monospace;
+    font-family: "Menlo", "Consolas", "DejaVu Sans Mono", "Courier New", monospace;
     font-size: 11px;
 }
 "#;

@@ -46,10 +46,15 @@ pub struct EmulationWindow {
 
     // Bottom Status
     pub status_lbl: *mut GtkWidget,
+
+    // Set Command Line Parameters dialog
+    pub cli_win: Win95Window,
+    pub cli_entry: *mut GtkWidget,
+    pub cli_status_lbl: *mut GtkWidget,
 }
 
 impl EmulationWindow {
-    pub unsafe fn new(on_state_change: fn()) -> Self {
+    pub unsafe fn new(on_state_change: fn(), initial_cli_args: &str) -> Self {
         let win = Win95Window::new(
             "emulator",
             "8086 microprocessor emulator",
@@ -329,6 +334,41 @@ impl EmulationWindow {
         gtk_label_set_xalign(status_lbl, 0.0);
         gtk_box_pack_start(win.content_box, status_lbl, GFALSE, GFALSE, 2);
 
+        let cli_win = Win95Window::new(
+            "cli_args",
+            "Set Command Line Parameters (PSP 0080h)",
+            400,
+            140,
+            false,
+            Some(on_state_change),
+        );
+        let cli_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+        gtk_container_set_border_width(cli_box, 10);
+        gtk_box_pack_start(
+            cli_box,
+            new_label("Command tail written to PSP:0080h (for INT 21h / COM / EXE):"),
+            GFALSE,
+            GFALSE,
+            2,
+        );
+        let cli_entry = gtk_entry_new();
+        set_entry_text(cli_entry, initial_cli_args);
+        let btn_cli_apply = new_button("Apply & Save");
+        let cli_status_lbl = new_label("Ready");
+        add_class(cli_status_lbl, "win95-status");
+        gtk_box_pack_start(cli_box, cli_entry, GFALSE, GFALSE, 2);
+        gtk_box_pack_start(cli_box, btn_cli_apply, GFALSE, GFALSE, 2);
+        gtk_box_pack_start(cli_box, cli_status_lbl, GFALSE, GFALSE, 2);
+        gtk_box_pack_start(cli_win.content_box, cli_box, GTRUE, GTRUE, 2);
+        connect_signal(
+            btn_cli_apply,
+            "clicked",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_cli_args_apply,
+            ),
+            std::ptr::null_mut(),
+        );
+
         Self {
             win,
             btn_run,
@@ -356,19 +396,39 @@ impl EmulationWindow {
             disasm_canvas,
             disasm_addrs: RefCell::new(Vec::new()),
             status_lbl,
+            cli_win,
+            cli_entry,
+            cli_status_lbl,
         }
     }
 
     unsafe fn build_menus(menubar: *mut GtkWidget) {
         let top_menus = [
             (
+                "File",
+                vec![
+                    ("Save State (.e86state)...", 60usize),
+                    ("Load State (.e86state)...", 61),
+                    ("Close Emulator", 3),
+                ],
+            ),
+            (
                 "Emulation",
                 vec![
                     ("Run / Stop", 23usize),
                     ("Step (Next)", 20),
+                    ("Step Over (Call/Int)", 21),
                     ("Step Back (Previous)", 22),
                     ("Reset Program", 2),
-                    ("Close Emulator", 3),
+                ],
+            ),
+            (
+                "Virtual Drive",
+                vec![
+                    ("Write .bin to Floppy (FLOPPY_0)...", 70),
+                    ("Boot from Floppy (0000:7C00)", 71),
+                    ("Set Command Line Parameters...", 72),
+                    ("DTA & Open DOS Files", 73),
                 ],
             ),
             (
@@ -883,7 +943,7 @@ unsafe extern "C" fn on_disasm_draw(
         let mut addrs = app.emu_win.disasm_addrs.borrow_mut();
         addrs.clear();
         let row_h = 18.0;
-        cairo_set_font(cr, "DejaVu Sans Mono", 11.0, false);
+        cairo_set_font(cr, crate::platform::mono_font_family(), 11.0, false);
 
         for (i, ins) in list.iter().enumerate() {
             addrs.push((ins.segment, ins.offset));
@@ -974,7 +1034,128 @@ unsafe extern "C" fn on_emu_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
             39 => app.aux.list_win.present(),
             90 => app.tools.about_win.present(),
             91 => app.help_win.win.present(),
+            60 => {
+                let dlg = gtk_file_chooser_dialog_new(
+                    cstr("Save Emulator State (.e86state)").as_ptr(),
+                    app.emu_win.win.window,
+                    GTK_FILE_CHOOSER_ACTION_SAVE,
+                    cstr("Cancel").as_ptr(),
+                    GTK_RESPONSE_CANCEL,
+                    cstr("Save").as_ptr(),
+                    GTK_RESPONSE_ACCEPT,
+                    std::ptr::null::<libc::c_char>(),
+                );
+                if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
+                    let p = gtk_file_chooser_get_filename(dlg);
+                    if !p.is_null() {
+                        let mut path = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+                        g_free(p as gpointer);
+                        if !path.ends_with(".e86state") {
+                            path.push_str(".e86state");
+                        }
+                        match app.cpu.save_state_file(std::path::Path::new(&path)) {
+                            Ok(()) => show_info_dialog(
+                                app.emu_win.win.window,
+                                "State Saved",
+                                &format!("Saved snapshot to {}", path),
+                            ),
+                            Err(e) => show_error_dialog(app.emu_win.win.window, "Save State Error", &e),
+                        }
+                    }
+                }
+                gtk_widget_destroy(dlg);
+            }
+            61 => {
+                let dlg = gtk_file_chooser_dialog_new(
+                    cstr("Load Emulator State (.e86state)").as_ptr(),
+                    app.emu_win.win.window,
+                    GTK_FILE_CHOOSER_ACTION_OPEN,
+                    cstr("Cancel").as_ptr(),
+                    GTK_RESPONSE_CANCEL,
+                    cstr("Load").as_ptr(),
+                    GTK_RESPONSE_ACCEPT,
+                    std::ptr::null::<libc::c_char>(),
+                );
+                if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
+                    let p = gtk_file_chooser_get_filename(dlg);
+                    if !p.is_null() {
+                        let path = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+                        g_free(p as gpointer);
+                        app.stop_running();
+                        match app.cpu.load_state_file(std::path::Path::new(&path)) {
+                            Ok(()) => {
+                                set_entry_text(
+                                    app.emu_win.disasm_addr_entry,
+                                    &format!("{:04X}:{:04X}", app.cpu.regs.cs, app.cpu.regs.ip),
+                                );
+                                app.refresh_all();
+                            }
+                            Err(e) => show_error_dialog(app.emu_win.win.window, "Load State Error", &e),
+                        }
+                    }
+                }
+                gtk_widget_destroy(dlg);
+            }
+            70 => {
+                let dlg = gtk_file_chooser_dialog_new(
+                    cstr("Write .bin / Boot Sector to Virtual Floppy (C:0 H:0 S:1)").as_ptr(),
+                    app.emu_win.win.window,
+                    GTK_FILE_CHOOSER_ACTION_OPEN,
+                    cstr("Cancel").as_ptr(),
+                    GTK_RESPONSE_CANCEL,
+                    cstr("Write to FLOPPY_0").as_ptr(),
+                    GTK_RESPONSE_ACCEPT,
+                    std::ptr::null::<libc::c_char>(),
+                );
+                if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
+                    let p = gtk_file_chooser_get_filename(dlg);
+                    if !p.is_null() {
+                        let path = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+                        g_free(p as gpointer);
+                        match std::fs::read(&path)
+                            .map_err(|e| format!("read {}: {}", path, e))
+                            .and_then(|bytes| app.cpu.floppy.write_bin_chs(0, 0, 1, &bytes))
+                        {
+                            Ok(sectors) => {
+                                let _ = app.cpu.floppy.save_to_file(&crate::platform::floppy_image_path());
+                                show_info_dialog(
+                                    app.emu_win.win.window,
+                                    "FLOPPY_0 Updated",
+                                    &format!("Wrote {} sector(s) to FLOPPY_0 at C:0 H:0 S:1.", sectors),
+                                );
+                            }
+                            Err(e) => show_error_dialog(app.emu_win.win.window, "Floppy Write Error", &e),
+                        }
+                    }
+                }
+                gtk_widget_destroy(dlg);
+            }
+            71 => {
+                app.stop_running();
+                app.cpu.boot_from_floppy();
+                set_entry_text(
+                    app.emu_win.disasm_addr_entry,
+                    &format!("{:04X}:{:04X}", app.cpu.regs.cs, app.cpu.regs.ip),
+                );
+                app.refresh_all();
+            }
+            72 => app.emu_win.cli_win.present(),
+            73 => app.aux.dta_win.present(),
             _ => {}
         }),
     }
+}
+
+unsafe extern "C" fn on_cli_args_apply(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        let args = get_entry_text(app.emu_win.cli_entry);
+        app.config.cli_args = args.clone();
+        let _ = app.config.save();
+        app.cpu.set_command_line_args(&args);
+        set_label_text(
+            app.emu_win.cli_status_lbl,
+            &format!("Applied PSP 0080h: \"{}\"", args.trim()),
+        );
+        app.refresh_all();
+    });
 }

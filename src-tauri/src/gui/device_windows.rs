@@ -742,7 +742,7 @@ unsafe extern "C" fn on_thermo_draw(
         }
 
         cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
-        cairo_set_font(cr, "DejaVu Sans Mono", 12.0, true);
+        cairo_set_font(cr, crate::platform::mono_font_family(), 12.0, true);
         cairo_text(cr, w * 0.55, 40.0, &format!("{} °C", th.temperature));
         cairo_text(
             cr,
