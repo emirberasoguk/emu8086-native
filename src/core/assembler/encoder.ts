@@ -95,6 +95,24 @@ export function isRegisterName(upper: string): boolean {
   return upper in REG8_MAP || upper in REG16_MAP || upper in SEGREG_MAP;
 }
 
+function hasStandaloneReg(tokens: Token[]): boolean {
+  let depth = 0;
+  for (let idx = 0; idx < tokens.length; idx++) {
+    const tok = tokens[idx];
+    if (tok.kind === 'lparen' || tok.kind === 'lbracket') {
+      depth++;
+    } else if (tok.kind === 'rparen' || tok.kind === 'rbracket') {
+      if (depth > 0) depth--;
+    } else if (tok.kind === 'ident' && depth === 0 && isRegisterName(tok.upper)) {
+      const prevOk = idx === 0 || tokens[idx - 1].kind === 'plus' || tokens[idx - 1].kind === 'minus';
+      const nextOk =
+        idx + 1 >= tokens.length || tokens[idx + 1].kind === 'plus' || tokens[idx + 1].kind === 'minus';
+      if (prevOk && nextOk) return true;
+    }
+  }
+  return false;
+}
+
 export function parseOperand(tokens: Token[], ctx: ExprContext): ParsedOperand | { error: string } {
   if (tokens.length === 0) return { error: 'Empty operand' };
 
@@ -186,59 +204,63 @@ export function parseOperand(tokens: Token[], ctx: ExprContext): ParsedOperand |
     }
   }
 
-  // Check if operand contains memory brackets `[...]` (including `var[bx]` or `[bx][si]` or `[bx+si+4]`),
+  // Check if operand contains memory brackets `[...]` (including `var[bx]`, `[bx][si]`, `[bx+si+4]`)
+  // or bracketless register addressing (`var+si`, `bx+si`, `var+bx+4`),
   // unless `OFFSET` is present (e.g. `OFFSET t2[2]`).
   const hasOffset = rest.some((t) => t.kind === 'ident' && t.upper === 'OFFSET');
   const hasBracket = rest.some((t) => t.kind === 'lbracket');
-  if (hasBracket && !hasOffset) {
+  if (!hasOffset && (hasBracket || hasStandaloneReg(rest))) {
     let base: 'BX' | 'BP' | undefined;
     let index: 'SI' | 'DI' | undefined;
     const dispTokens: Token[] = [];
     let symSize: 1 | 2 | 4 | undefined;
 
-    // Collect tokens outside brackets (e.g. `arr[bx]`) and inside brackets (`[bx+si+4]`)
+    // Collect groups in order across outside and bracketed segments (`arr[bx]`, `var+si`, `[bx+si+4]`)
     let inBracket = false;
-    const bracketGroups: Token[][] = [];
-    let currentBracket: Token[] = [];
-    const outsideTokens: Token[] = [];
+    const groups: Token[][] = [];
+    let current: Token[] = [];
 
     for (const tok of rest) {
       if (tok.kind === 'lbracket') {
         if (inBracket) return { error: 'Nested brackets are invalid' };
+        if (current.length > 0) {
+          groups.push(current);
+          current = [];
+        }
         inBracket = true;
-        currentBracket = [];
       } else if (tok.kind === 'rbracket') {
         if (!inBracket) return { error: 'Unmatched ]' };
         inBracket = false;
-        bracketGroups.push(currentBracket);
-      } else if (inBracket) {
-        currentBracket.push(tok);
+        groups.push(current);
+        current = [];
       } else {
-        outsideTokens.push(tok);
+        current.push(tok);
       }
     }
     if (inBracket) return { error: 'Unclosed [' };
+    if (current.length > 0) groups.push(current);
 
-    if (outsideTokens.length > 0) {
-      dispTokens.push(...outsideTokens);
-    }
-
-    for (const grp of bracketGroups) {
+    let pendingSign: 'plus' | 'minus' | undefined;
+    for (const grp of groups) {
       // Split group by top-level + and - while keeping sign on displacement terms
       let idx = 0;
-      let sign: 'plus' | 'minus' = 'plus';
+      let sign: 'plus' | 'minus' = pendingSign ?? 'plus';
+      pendingSign = undefined;
       while (idx < grp.length) {
         const t = grp[idx];
         if (t.kind === 'plus') {
           sign = 'plus';
+          pendingSign = 'plus';
           idx++;
           continue;
         }
         if (t.kind === 'minus') {
           sign = 'minus';
+          pendingSign = 'minus';
           idx++;
           continue;
         }
+        pendingSign = undefined;
 
         // Check if this term is a bare base/index register followed by end or + or -
         const nextIsTermEnd =
@@ -257,7 +279,7 @@ export function parseOperand(tokens: Token[], ctx: ExprContext): ParsedOperand |
             idx++;
             continue;
           }
-          if (t.upper in REG16_MAP || t.upper in REG8_MAP) {
+          if (isRegisterName(t.upper)) {
             return { error: `Invalid index/base register '${t.upper}' in memory operand` };
           }
         }
@@ -281,6 +303,10 @@ export function parseOperand(tokens: Token[], ctx: ExprContext): ParsedOperand |
           idx++;
         }
       }
+    }
+
+    if (pendingSign !== undefined) {
+      return { error: 'Incomplete memory operand' };
     }
 
     let dispValue = 0;

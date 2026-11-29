@@ -2175,4 +2175,94 @@ END
         assert_eq!(res.format, OutputFormat::Com);
         assert!(res.binary.len() > 150);
     }
+
+    #[test]
+    fn bracketless_var_plus_register_addressing_matches_bracketed_encoding() {
+        let bracketless = r#"org 100h
+mov cx, 5
+mov si, 4
+mov di, 0
+dongu:
+mov al ,sayilar+si
+cbw
+mov genis+di, ax
+inc di
+inc di
+dec si
+loop dongu
+mov cx, 5
+mov si, 8
+mov di, 0
+mov ax, genis+si
+dongu2:
+mov kumulatif+di , ax
+dec si
+dec si
+inc di
+inc di
+add ax, genis+si
+loop dongu2
+ret
+sayilar db  100, 90, -120, 110, -70
+genis dw ?, ?, ?, ?, ?
+kumulatif dw ?, ?, ?, ?, ?
+"#;
+        let bracketed = r#"org 100h
+mov cx, 5
+mov si, 4
+mov di, 0
+dongu:
+mov al ,[sayilar+si]
+cbw
+mov [genis+di], ax
+inc di
+inc di
+dec si
+loop dongu
+mov cx, 5
+mov si, 8
+mov di, 0
+mov ax, [genis+si]
+dongu2:
+mov [kumulatif+di] , ax
+dec si
+dec si
+inc di
+inc di
+add ax, [genis+si]
+loop dongu2
+ret
+sayilar db  100, 90, -120, 110, -70
+genis dw ?, ?, ?, ?, ?
+kumulatif dw ?, ?, ?, ?, ?
+"#;
+        let res1 = assemble(bracketless);
+        let res2 = assemble(bracketed);
+        assert!(res1.ok && res1.errors.is_empty(), "errors: {:?}", res1.errors);
+        assert!(res2.ok && res2.errors.is_empty(), "errors: {:?}", res2.errors);
+        assert_eq!(res1.binary, res2.binary);
+
+        let mixed = r#"org 100h
+mov al, si+arr
+mov al, arr+[si]
+mov al, [arr]+si
+mov ax, warr+bx+si+2
+ret
+arr db 1, 2
+warr dw 10, 20
+"#;
+        let mixed_expected = r#"org 100h
+mov al, [arr+si]
+mov al, [arr+si]
+mov al, [arr+si]
+mov ax, [warr+bx+si+2]
+ret
+arr db 1, 2
+warr dw 10, 20
+"#;
+        let m1 = assemble(mixed);
+        let m2 = assemble(mixed_expected);
+        assert!(m1.ok && m1.errors.is_empty(), "errors: {:?}", m1.errors);
+        assert_eq!(m1.binary, m2.binary);
+    }
 }
