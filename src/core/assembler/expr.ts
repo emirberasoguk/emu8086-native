@@ -221,15 +221,37 @@ export function evaluateExpression(tokens: Token[], ctx: ExprContext): ExprResul
       unresolved = true;
       return 0;
     }
-    if (t.kind === 'ident' && t.upper === 'LOW') {
+    const nextTok = tokens[pos + 1];
+    const nextIsUnaryArg =
+      nextTok !== undefined &&
+      nextTok.kind !== 'plus' &&
+      nextTok.kind !== 'minus' &&
+      nextTok.kind !== 'star' &&
+      nextTok.kind !== 'slash' &&
+      nextTok.kind !== 'percent' &&
+      nextTok.kind !== 'amp' &&
+      nextTok.kind !== 'pipe' &&
+      nextTok.kind !== 'caret' &&
+      nextTok.kind !== 'shl' &&
+      nextTok.kind !== 'shr' &&
+      nextTok.kind !== 'rparen' &&
+      nextTok.kind !== 'comma' &&
+      nextTok.kind !== 'rbracket' &&
+      nextTok.kind !== 'eq';
+    if (t.kind === 'ident' && t.upper === 'LOW' && nextIsUnaryArg && !ctx.lookupSymbol('LOW')) {
       consume();
       return parseUnary() & 0xff;
     }
-    if (t.kind === 'ident' && t.upper === 'HIGH') {
+    if (t.kind === 'ident' && t.upper === 'HIGH' && nextIsUnaryArg && !ctx.lookupSymbol('HIGH')) {
       consume();
       return (parseUnary() >> 8) & 0xff;
     }
-    if (t.kind === 'ident' && (t.upper === 'TYPE' || t.upper === 'SIZE' || t.upper === 'LENGTH')) {
+    if (
+      t.kind === 'ident' &&
+      (t.upper === 'TYPE' || t.upper === 'SIZE' || t.upper === 'LENGTH') &&
+      nextTok?.kind === 'ident' &&
+      !ctx.lookupSymbol(t.upper)
+    ) {
       const op = t.upper;
       consume();
       hasExplicitOffset = true;
@@ -326,6 +348,23 @@ export function evaluateExpression(tokens: Token[], ctx: ExprContext): ExprResul
           symCount++;
           return sym.kind === 'equ' ? (sym.value ?? 0) : sym.offset;
         }
+      }
+
+      if (t.upper === '@DATA') {
+        const dataSym = ctx.lookupSymbol('DATA');
+        if (dataSym && dataSym.kind === 'segment') {
+          relocSegName = 'DATA';
+          return dataSym.segmentPara;
+        }
+        return ctx.currentSegmentPara;
+      }
+      if (t.upper === '@CODE') {
+        const codeSym = ctx.lookupSymbol('CODE');
+        if (codeSym && codeSym.kind === 'segment') {
+          relocSegName = 'CODE';
+          return codeSym.segmentPara;
+        }
+        return ctx.currentSegmentPara;
       }
 
       const sym = ctx.lookupSymbol(t.upper);

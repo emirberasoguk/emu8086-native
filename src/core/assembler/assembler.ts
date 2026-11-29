@@ -419,10 +419,21 @@ export function assemble(source: string): AssemblerResult {
         continue;
       }
 
-      // 2. Simplified segment directives (.MODEL, .STACK, .DATA, .CODE, .STARTUP, .EXIT)
-      if (tokens[0].kind === 'dot' && tokens[1]?.kind === 'ident') {
+      // 2. Simplified segment & CPU/org dot-directives (.MODEL, .STACK, .DATA, .CODE, .STARTUP, .EXIT, .8086/.186/.286/.386)
+      if (tokens[0].kind === 'dot' && (tokens[1]?.kind === 'ident' || tokens[1]?.kind === 'number')) {
         const dir = tokens[1].upper;
-        if (dir === 'MODEL') {
+        if (
+          dir === 'MODEL' ||
+          dir === '8086' ||
+          dir === '186' ||
+          dir === '286' ||
+          dir === '386' ||
+          dir === '486' ||
+          dir === '586' ||
+          dir === 'SALL' ||
+          dir === 'LALL' ||
+          dir === 'XALL'
+        ) {
           recordListing([]);
           continue;
         }
@@ -529,8 +540,21 @@ export function assemble(source: string): AssemblerResult {
         }
       }
 
-      // 3. ASSUME / EVEN / ALIGN
-      if (tokens[0].kind === 'ident' && tokens[0].upper === 'ASSUME') {
+      // 3. ASSUME / TITLE / PAGE / SUBTTL / EVEN / ALIGN
+      if (
+        tokens[0].kind === 'ident' &&
+        (tokens[0].upper === 'ASSUME' ||
+          ((tokens[0].upper === 'TITLE' || tokens[0].upper === 'PAGE' || tokens[0].upper === 'SUBTTL') &&
+            !(
+              tokens[1] &&
+              (tokens[1].kind === 'colon' ||
+                tokens[1].upper in DATA_DIRECTIVE_SIZE ||
+                tokens[1].upper === 'EQU' ||
+                tokens[1].kind === 'eq' ||
+                tokens[1].upper === 'PROC' ||
+                tokens[1].upper === 'SEGMENT')
+            )))
+      ) {
         recordListing([]);
         continue;
       }
@@ -558,9 +582,15 @@ export function assemble(source: string): AssemblerResult {
         continue;
       }
 
-      // 4. ORG expr
-      if (tokens[0].kind === 'ident' && tokens[0].upper === 'ORG') {
-        const orgRes = evaluateExpression(tokens.slice(1), ctx);
+      // 4. ORG expr / .ORG expr
+      const orgExprStart =
+        tokens[0].kind === 'ident' && tokens[0].upper === 'ORG'
+          ? 1
+          : tokens[0].kind === 'dot' && tokens[1]?.kind === 'ident' && tokens[1].upper === 'ORG'
+            ? 2
+            : -1;
+      if (orgExprStart >= 0) {
+        const orgRes = evaluateExpression(tokens.slice(orgExprStart), ctx);
         const newOrg = orgRes.value & 0xffff;
         if (activeSeg.bytes.length === 0 && activeSeg.currentOffset === activeSeg.baseOrg) {
           activeSeg.baseOrg = newOrg;

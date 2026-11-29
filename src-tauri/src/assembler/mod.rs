@@ -655,12 +655,17 @@ fn run_pass(
             continue;
         }
 
-        // 2. Simplified segment directives (.MODEL, .STACK, .DATA, .CODE, .STARTUP, .EXIT)
+        // 2. Simplified segment & CPU/org dot-directives (.MODEL, .STACK, .DATA, .CODE, .STARTUP, .EXIT, .8086/.186/.286/.386)
         if tokens[0].kind == TokenKind::Dot
-            && tokens.get(1).is_some_and(|t| t.kind == TokenKind::Ident)
+            && tokens
+                .get(1)
+                .is_some_and(|t| t.kind == TokenKind::Ident || t.kind == TokenKind::Number)
         {
             let dir = tokens[1].upper.as_str();
-            if dir == "MODEL" {
+            if matches!(
+                dir,
+                "MODEL" | "8086" | "186" | "286" | "386" | "486" | "586" | "SALL" | "LALL" | "XALL"
+            ) {
                 record_listing(&mut listing, &segments_map[&active_seg_key], &[]);
                 continue;
             }
@@ -854,8 +859,19 @@ fn run_pass(
             }
         }
 
-        // 3. ASSUME / EVEN / ALIGN
-        if tokens[0].kind == TokenKind::Ident && tokens[0].upper == "ASSUME" {
+        // 3. ASSUME / TITLE / PAGE / SUBTTL / EVEN / ALIGN
+        if tokens[0].kind == TokenKind::Ident
+            && (tokens[0].upper == "ASSUME"
+                || (matches!(tokens[0].upper.as_str(), "TITLE" | "PAGE" | "SUBTTL")
+                    && !tokens.get(1).is_some_and(|t| {
+                        t.kind == TokenKind::Colon
+                            || data_directive_size(&t.upper).is_some()
+                            || t.upper == "EQU"
+                            || t.kind == TokenKind::Eq
+                            || t.upper == "PROC"
+                            || t.upper == "SEGMENT"
+                    })))
+        {
             record_listing(&mut listing, &segments_map[&active_seg_key], &[]);
             continue;
         }
@@ -897,8 +913,19 @@ fn run_pass(
             continue;
         }
 
-        // 4. ORG expr
-        if tokens[0].kind == TokenKind::Ident && tokens[0].upper == "ORG" {
+        // 4. ORG expr / .ORG expr
+        let org_expr_start = if tokens[0].kind == TokenKind::Ident && tokens[0].upper == "ORG" {
+            Some(1)
+        } else if tokens[0].kind == TokenKind::Dot
+            && tokens
+                .get(1)
+                .is_some_and(|t| t.kind == TokenKind::Ident && t.upper == "ORG")
+        {
+            Some(2)
+        } else {
+            None
+        };
+        if let Some(expr_start) = org_expr_start {
             let new_org = {
                 let seg = &segments_map[&active_seg_key];
                 let ctx = ExprContext {
@@ -907,7 +934,7 @@ fn run_pass(
                     current_segment_para: seg.para_offset,
                     symbols: symbols_map,
                 };
-                (evaluate_expression(&tokens[1..], &ctx).value & 0xffff) as u16
+                (evaluate_expression(&tokens[expr_start..], &ctx).value & 0xffff) as u16
             };
             let seg = segments_map.get_mut(&active_seg_key).unwrap();
             if seg.bytes.is_empty() && seg.current_offset == seg.base_org {
@@ -2264,5 +2291,27 @@ warr dw 10, 20
         let m2 = assemble(mixed_expected);
         assert!(m1.ok && m1.errors.is_empty(), "errors: {:?}", m1.errors);
         assert_eq!(m1.binary, m2.binary);
+    }
+
+    #[test]
+    fn dot_org_cpu_mode_and_listing_directives_assemble_cleanly() {
+        let src = r#"title My Program
+page 60, 132
+subttl Section 1
+.8086
+.org 100h
+mov byte [bx], 5
+mov word [si], 1234h
+ret
+"#;
+        let expected = r#"org 100h
+mov byte ptr [bx], 5
+mov word ptr [si], 1234h
+ret
+"#;
+        let r1 = assemble(src);
+        let r2 = assemble(expected);
+        assert!(r1.ok && r1.errors.is_empty(), "errors: {:?}", r1.errors);
+        assert_eq!(r1.binary, r2.binary);
     }
 }
