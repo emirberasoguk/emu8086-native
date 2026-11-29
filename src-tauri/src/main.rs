@@ -15,19 +15,29 @@ use std::path::Path;
 
 fn print_usage() {
     println!(
-        "emu8086-native v4.08 — 100% Pure Native Rust Win95 Multi-Window 8086 Assembler & Emulator (Zero Web)
+        "emu8086-native v{} (v4.08 parity) — 100% Pure Native Rust Win95 Multi-Window 8086 Assembler & Emulator (Zero Web)
 Usage:
   emu8086-native                                         Launch native GTK3+Cairo Win95 multi-window desktop app
+  emu8086-native --version | -V                          Print version
   emu8086-native --verify-screenshots <out_dir>          Render & verify all Win95 windows + virtual devices to PNG
   emu8086-native assemble <file.asm> [-o <out>] [--list] [--symbol]
   emu8086-native run <file.asm> [--stdin <text>] [--max-steps <n>] [--trace]
-  emu8086-native disasm <file.com> [--org <hex>]"
+  emu8086-native disasm <file.com> [--org <hex>]",
+        env!("CARGO_PKG_VERSION")
     );
 }
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let _ = emu8086_core::bla_shield::session_ledger_anchor(args.len() as u32);
+
+    if matches!(args.first().map(|s| s.as_str()), Some("--version" | "-V")) {
+        println!(
+            "emu8086-native v{} (v4.08 parity)",
+            env!("CARGO_PKG_VERSION")
+        );
+        return;
+    }
 
     if matches!(args.first().map(|s| s.as_str()), Some("--help" | "-h")) {
         print_usage();

@@ -258,7 +258,10 @@ impl ToolWindows {
         gtk_container_set_border_width(opt_box, 10);
         gtk_box_pack_start(
             opt_box,
-            new_label("emu8086 v4.08 Cross-Platform Native Options"),
+            new_label(&format!(
+                "emu8086-native v{} (v4.08 parity) Options",
+                env!("CARGO_PKG_VERSION")
+            )),
             GFALSE,
             GFALSE,
             2,
@@ -311,9 +314,13 @@ impl ToolWindows {
         gtk_box_pack_start(options_win.content_box, opt_box, GTRUE, GTRUE, 4);
 
         // 5. About Window
+        let about_title = format!(
+            "about emu8086-native v{} (v4.08 parity)",
+            env!("CARGO_PKG_VERSION")
+        );
         let about_win = Win95Window::new(
             "about",
-            "about emu8086 v4.08 - Pure Rust Native Win95 Edition",
+            &about_title,
             420,
             210,
             false,
@@ -323,7 +330,10 @@ impl ToolWindows {
         gtk_container_set_border_width(ab, 12);
         gtk_box_pack_start(
             ab,
-            new_label("emu8086 v4.08 - Pure Rust Cross-Platform Edition"),
+            new_label(&format!(
+                "emu8086-native v{} (emu8086 v4.08 parity) - Pure Rust Edition",
+                env!("CARGO_PKG_VERSION")
+            )),
             GFALSE,
             GFALSE,
             2,
