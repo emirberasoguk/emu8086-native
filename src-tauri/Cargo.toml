@@ -21,7 +21,7 @@ assets = [
 ]
 
 [package.metadata.generate-rpm]
-auto-req = true
+auto-req = "auto"
 assets = [
     { source = "target/release/emu8086-native", dest = "/usr/bin/emu8086-native", mode = "755" },
     { source = "target/release/emu8086-lsp", dest = "/usr/bin/emu8086-lsp", mode = "755" },
