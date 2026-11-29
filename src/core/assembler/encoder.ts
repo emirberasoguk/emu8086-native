@@ -126,14 +126,22 @@ export function parseOperand(tokens: Token[], ctx: ExprContext): ParsedOperand |
     const t = tokens[i];
     if (
       t.kind === 'ident' &&
-      (t.upper === 'BYTE' || t.upper === 'WORD' || t.upper === 'DWORD') &&
-      i + 1 < tokens.length &&
-      tokens[i + 1].kind === 'ident' &&
-      tokens[i + 1].upper === 'PTR'
+      (t.upper === 'BYTE' || t.upper === 'WORD' || t.upper === 'DWORD' || t.upper === 'QWORD' || t.upper === 'TBYTE') &&
+      i + 1 < tokens.length
     ) {
-      explicitSize = t.upper === 'BYTE' ? 1 : t.upper === 'WORD' ? 2 : 4;
-      i += 2;
-      continue;
+      const next = tokens[i + 1];
+      const hasPtr = next.kind === 'ident' && next.upper === 'PTR';
+      const bareMem =
+        next.kind === 'lbracket' ||
+        (next.kind === 'ident' &&
+          next.upper in SEGREG_MAP &&
+          i + 2 < tokens.length &&
+          tokens[i + 2].kind === 'colon');
+      if (hasPtr || bareMem) {
+        explicitSize = t.upper === 'BYTE' ? 1 : t.upper === 'WORD' ? 2 : 4;
+        i += hasPtr ? 2 : 1;
+        continue;
+      }
     }
     if (
       t.kind === 'ident' &&

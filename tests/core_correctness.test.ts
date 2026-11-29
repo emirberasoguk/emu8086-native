@@ -187,4 +187,26 @@ kumulatif dw ?, ?, ?, ?, ?
     const kum = [0, 2, 4, 6, 8].map((d) => readS16(kumSym!.offset + d));
     expect(kum).toEqual([100, 190, 70, 180, 110]);
   });
+
+  it('supports .org, .8086, TITLE/PAGE/SUBTTL, and bare BYTE/WORD [mem] overrides', () => {
+    const src = `title Parity Test
+page 60, 132
+subttl Main
+.8086
+.org 100h
+mov byte [bx], 5
+mov word [si], 1234h
+ret
+`;
+    const expected = `org 100h
+mov byte ptr [bx], 5
+mov word ptr [si], 1234h
+ret
+`;
+    const r1 = assemble(src);
+    const r2 = assemble(expected);
+    expect(r1.errors).toEqual([]);
+    expect(r1.ok).toBe(true);
+    expect(Array.from(r1.binary)).toEqual(Array.from(r2.binary));
+  });
 });
