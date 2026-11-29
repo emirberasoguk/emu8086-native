@@ -25,7 +25,7 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "emu8086-lsp"
-version = "4.8.0"
+version = "0.1.4"
 dependencies = [
  "emu8086-native",
  "lsp-server",
@@ -36,7 +36,7 @@ dependencies = [
 
 [[package]]
 name = "emu8086-native"
-version = "4.8.0"
+version = "0.1.4"
 dependencies = [
  "libc",
  "serde",

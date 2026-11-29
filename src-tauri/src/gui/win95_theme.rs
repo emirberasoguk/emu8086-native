@@ -54,6 +54,20 @@ window, .background {
     padding-left: 4px;
 }
 
+.win95-title-version {
+    color: #E8F4FF;
+    background-color: rgba(0, 0, 56, 0.42);
+    border-top: 1px solid #0B3E78;
+    border-left: 1px solid #0B3E78;
+    border-right: 1px solid #6BB5F0;
+    border-bottom: 1px solid #6BB5F0;
+    font-family: "Menlo", "Consolas", "DejaVu Sans Mono", "Courier New", monospace;
+    font-size: 10px;
+    font-weight: bold;
+    padding: 1px 6px;
+    margin-right: 4px;
+}
+
 button {
     background-color: #C0C0C0;
     background-image: none;
@@ -270,7 +284,12 @@ impl Win95Window {
         on_state_change: Option<fn()>,
     ) -> Self {
         let win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-        let c_title = cstr(title);
+        let os_title = if is_main {
+            format!("{} v{} (4.08)", title, env!("CARGO_PKG_VERSION"))
+        } else {
+            title.to_string()
+        };
+        let c_title = cstr(&os_title);
         gtk_window_set_title(win, c_title.as_ptr());
         gtk_window_set_default_size(win, default_w, default_h);
         gtk_window_set_resizable(win, GTRUE);
@@ -323,6 +342,17 @@ impl Win95Window {
         gtk_box_pack_end(title_bar, btn_close, GFALSE, GFALSE, 0);
         gtk_box_pack_end(title_bar, btn_max, GFALSE, GFALSE, 0);
         gtk_box_pack_end(title_bar, btn_min, GFALSE, GFALSE, 0);
+        if is_main {
+            let ver_text = format!("v{} · 4.08", env!("CARGO_PKG_VERSION"));
+            let ver_lbl = new_label(&ver_text);
+            add_class(ver_lbl, "win95-title-version");
+            let ver_tip = cstr(&format!(
+                "emu8086-native v{} (emu8086 v4.08 bit-for-bit parity)",
+                env!("CARGO_PKG_VERSION")
+            ));
+            gtk_widget_set_tooltip_text(ver_lbl, ver_tip.as_ptr());
+            gtk_box_pack_end(title_bar, ver_lbl, GFALSE, GFALSE, 2);
+        }
 
         gtk_container_add(title_ev, title_bar);
 

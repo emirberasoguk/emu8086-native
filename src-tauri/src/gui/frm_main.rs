@@ -78,7 +78,7 @@ impl MainWindow {
     pub unsafe fn new(on_state_change: fn()) -> Self {
         let win = Win95Window::new(
             "main",
-            "emu8086 - assembler and microprocessor emulator 4.08",
+            "emu8086 - assembler and microprocessor emulator",
             960,
             660,
             true,
@@ -192,7 +192,11 @@ impl MainWindow {
         let output_tv = gtk_text_view_new();
         gtk_text_view_set_monospace(output_tv, GTRUE);
         gtk_text_view_set_editable(output_tv, GFALSE);
-        set_text_view_text(output_tv, "emu8086 v4.08 Native Win95 IDE ready.\n");
+        let ready_msg = format!(
+            "emu8086-native v{} (v4.08 parity) Win95 IDE ready.\n",
+            env!("CARGO_PKG_VERSION")
+        );
+        set_text_view_text(output_tv, &ready_msg);
         gtk_container_add(sw_out, output_tv);
         gtk_box_pack_start(win.content_box, sw_out, GFALSE, GFALSE, 2);
 
