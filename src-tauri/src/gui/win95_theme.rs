@@ -285,7 +285,7 @@ impl Win95Window {
     ) -> Self {
         let win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
         let os_title = if is_main {
-            format!("{} v{} (4.08)", title, env!("CARGO_PKG_VERSION"))
+            format!("{} v{}", title, env!("CARGO_PKG_VERSION"))
         } else {
             title.to_string()
         };
@@ -343,13 +343,10 @@ impl Win95Window {
         gtk_box_pack_end(title_bar, btn_max, GFALSE, GFALSE, 0);
         gtk_box_pack_end(title_bar, btn_min, GFALSE, GFALSE, 0);
         if is_main {
-            let ver_text = format!("v{} · 4.08", env!("CARGO_PKG_VERSION"));
+            let ver_text = format!("v{}", env!("CARGO_PKG_VERSION"));
             let ver_lbl = new_label(&ver_text);
             add_class(ver_lbl, "win95-title-version");
-            let ver_tip = cstr(&format!(
-                "emu8086-native v{} (emu8086 v4.08 bit-for-bit parity)",
-                env!("CARGO_PKG_VERSION")
-            ));
+            let ver_tip = cstr(&format!("emu8086-native v{}", env!("CARGO_PKG_VERSION")));
             gtk_widget_set_tooltip_text(ver_lbl, ver_tip.as_ptr());
             gtk_box_pack_end(title_bar, ver_lbl, GFALSE, GFALSE, 2);
         }

@@ -193,7 +193,7 @@ impl MainWindow {
         gtk_text_view_set_monospace(output_tv, GTRUE);
         gtk_text_view_set_editable(output_tv, GFALSE);
         let ready_msg = format!(
-            "emu8086-native v{} (v4.08 parity) Win95 IDE ready.\n",
+            "emu8086-native v{} Win95 IDE ready.\n",
             env!("CARGO_PKG_VERSION")
         );
         set_text_view_text(output_tv, &ready_msg);

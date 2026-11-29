@@ -15,7 +15,7 @@ use std::path::Path;
 
 fn print_usage() {
     println!(
-        "emu8086-native v{} (v4.08 parity) — 100% Pure Native Rust Win95 Multi-Window 8086 Assembler & Emulator (Zero Web)
+        "emu8086-native v{} — 100% Pure Native Rust Win95 Multi-Window 8086 Assembler & Emulator (Zero Web)
 Usage:
   emu8086-native                                         Launch native GTK3+Cairo Win95 multi-window desktop app
   emu8086-native --version | -V                          Print version
@@ -32,10 +32,7 @@ fn main() {
     let _ = emu8086_core::bla_shield::session_ledger_anchor(args.len() as u32);
 
     if matches!(args.first().map(|s| s.as_str()), Some("--version" | "-V")) {
-        println!(
-            "emu8086-native v{} (v4.08 parity)",
-            env!("CARGO_PKG_VERSION")
-        );
+        println!("emu8086-native v{}", env!("CARGO_PKG_VERSION"));
         return;
     }
 
