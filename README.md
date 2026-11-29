@@ -6,12 +6,14 @@ Bit-for-bit `emu8086 v4.08` uyumlu 8086/80186/8087 assembler, disassembler, CPU 
 
 | Dizin / Dosya | İçerik | Durum |
 | :--- | :--- | :--- |
-| `src-tauri/` | Native Rust (`emu8086-core` + `emu8086-native` GTK3/Cairo Win95 çoklu pencere uygulaması ve CLI) | Aktif çekirdek. Şimdilik kod değişikliği yapılmadan korunuyor; çapraz platform hedefleri aşağıda. |
-| `src/`, `tests/`, `package.json` | TypeScript + React web IDE ve `emu8086-cli` | **Donduruldu.** Referans ve parite karşılaştırması için depoda tutuluyor. Özel olarak talep edilmedikçe üzerinde yeni geliştirme yapılmayacak. |
+| `src-tauri/` | Native Rust (`emu8086-core` + `emu8086-native` GTK3/Cairo Win95 çoklu pencere uygulaması ve CLI) | Aktif çekirdek (`main` dalı). |
+| `crates/emu8086-lsp/` | Saf Rust 8086 dil sunucusu (LSP) | Aktif bileşen (`main` dalı). |
 | `emu8086-mcp/` | Python tabanlı MCP sunucusu, ders/ödev denetim motoru ve `emu8086.exe` oracle araçları | Aktif araç takımı (`/home/emir/.local/bin/emu8086-mcp` üzerinden çalışır). |
 | `specs/` | `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT` ve VB6 formları için tersine mühendislik teknik şartnameleri | Referans dokümantasyon. |
-| `screenshots/` | Web arayüzü ve native GTK3/Win95 pencere doğrulama görüntüleri | Görsel referans. |
-| `assets/` | Linux masaüstü başlatıcısı (`emu8086-native.desktop`) ve uygulama ikonu (`emu8086-native.png`) | Masaüstü entegrasyonu. |
+| `screenshots/` | Native GTK3/Win95 pencere doğrulama görüntüleri | Görsel referans. |
+| `assets/`, `packaging/` | Linux/Windows/macOS GTK3 ve LSP paketleme yapılandırmaları | Aktif dağıtım dosyaları. |
+
+Diğer arayüz ve deneyim dalları: `typescript` (React/Vite web IDE & CLI), `egui` (`crates/emu8086-gui`), `rune` (`spikes/rune-demos` GPU UI).
 
 ## Geliştirme Politikası ve Yol Haritası
 
