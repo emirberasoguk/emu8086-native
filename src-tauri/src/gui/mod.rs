@@ -4,6 +4,7 @@
 pub mod aux_windows;
 pub mod cp437_font;
 pub mod device_windows;
+pub mod editor_ops;
 pub mod frm_emulation;
 pub mod frm_main;
 pub mod frm_screen;
@@ -61,6 +62,8 @@ pub struct NativeGuiApp {
     pub devices: DeviceManager,
     pub last_asm: Option<AssemblerResult>,
     pub last_source: String,
+    pub config: crate::platform::AppConfig,
+    pub current_file: Option<String>,
     pub running: bool,
     pub resume_after_key: bool,
     pub step_delay_ms: u32,
@@ -77,19 +80,28 @@ pub struct NativeGuiApp {
 
 impl NativeGuiApp {
     pub unsafe fn new() -> Self {
+        let config = crate::platform::AppConfig::load();
         let main_win = MainWindow::new(on_window_state_changed);
-        let emu_win = EmulationWindow::new(on_window_state_changed);
+        let emu_win = EmulationWindow::new(on_window_state_changed, &config.cli_args);
         let screen_win = ScreenWindow::new(on_window_state_changed);
         let aux = AuxWindows::new(on_window_state_changed);
         let tools = ToolWindows::new(on_window_state_changed);
         let help_win = HelpWindow::new(on_window_state_changed);
         let dev_wins = DeviceWindows::new(on_window_state_changed);
 
+        let mut cpu = Cpu8086::new();
+        let floppy_path = crate::platform::floppy_image_path();
+        if floppy_path.is_file() {
+            let _ = cpu.floppy.load_from_file(&floppy_path);
+        }
+
         Self {
-            cpu: Cpu8086::new(),
+            cpu,
             devices: DeviceManager::new(),
             last_asm: None,
             last_source: String::new(),
+            config,
+            current_file: None,
             running: false,
             resume_after_key: false,
             step_delay_ms: 0,
@@ -123,6 +135,9 @@ impl NativeGuiApp {
             &self.aux.list_win,
             &self.aux.debug_win,
             &self.aux.cond_win,
+            &self.aux.dta_win,
+            &self.main_win.find_win,
+            &self.emu_win.cli_win,
             &self.tools.evaluator,
             &self.tools.convertor,
             &self.tools.ascii_win,
@@ -174,12 +189,17 @@ impl NativeGuiApp {
                 res.load_offset
             ));
             self.cpu.load_program(&res);
+            if !self.config.cli_args.trim().is_empty() {
+                self.cpu.set_command_line_args(&self.config.cli_args);
+            }
             self.devices.reset(&mut self.cpu.port_bus, true);
 
             // Activate #start=...# virtual devices in the background (without auto-popping windows)
-            let start_devs = parse_start_directives(&src);
-            for dev in start_devs {
-                self.devices.activate(dev, &mut self.cpu.port_bus);
+            if self.config.auto_open_devices {
+                let start_devs = parse_start_directives(&src);
+                for dev in start_devs {
+                    self.devices.activate(dev, &mut self.cpu.port_bus);
+                }
             }
 
             set_entry_text(
@@ -200,6 +220,129 @@ impl NativeGuiApp {
         }
 
         set_text_view_text(self.main_win.output_tv, &out);
+        self.refresh_all();
+    }
+
+    pub unsafe fn compile_with_fasm(&mut self, open_emulator: bool) {
+        self.stop_running();
+        let src = get_text_view_text(self.main_win.editor_tv);
+        self.last_source = src.clone();
+
+        let Some(fasm_bin) = crate::platform::find_fasm_executable(&self.config.fasm_path) else {
+            let msg = "FASM executable not found.\n\
+                Install `fasm` (Linux/Windows) or `fasmg` (macOS/Linux/Windows) and ensure it is in PATH,\n\
+                or set its path under Tools -> Options -> FASM Binary.\n";
+            set_text_view_text(self.main_win.output_tv, msg);
+            set_label_text(self.main_win.status_lbl, "FASM binary not found (see output)");
+            return;
+        };
+
+        let tmp = std::env::temp_dir();
+        let src_path = tmp.join("emu8086_fasm_input.asm");
+        let out_path = tmp.join("emu8086_fasm_output.bin");
+        let _ = std::fs::remove_file(&out_path);
+        if let Err(e) = std::fs::write(&src_path, &src) {
+            set_text_view_text(self.main_win.output_tv, &format!("Write temp ASM failed: {}\n", e));
+            return;
+        }
+
+        let output = std::process::Command::new(&fasm_bin)
+            .arg(&src_path)
+            .arg(&out_path)
+            .output();
+        let Ok(out) = output else {
+            set_text_view_text(
+                self.main_win.output_tv,
+                &format!("Failed to launch FASM at {}\n", fasm_bin.display()),
+            );
+            return;
+        };
+        let stdout_s = String::from_utf8_lossy(&out.stdout);
+        let stderr_s = String::from_utf8_lossy(&out.stderr);
+        if !out.status.success() || !out_path.is_file() {
+            set_text_view_text(
+                self.main_win.output_tv,
+                &format!("FASM failed:\n{}{}\n", stdout_s, stderr_s),
+            );
+            set_label_text(self.main_win.status_lbl, "FASM compilation failed");
+            return;
+        }
+
+        let bytes = match std::fs::read(&out_path) {
+            Ok(b) => b,
+            Err(e) => {
+                set_text_view_text(self.main_win.output_tv, &format!("Read FASM output failed: {}\n", e));
+                return;
+            }
+        };
+
+        let upper = src.to_ascii_uppercase();
+        let is_com = upper.contains("#MAKE_COM#") || upper.contains("ORG 100H") || upper.contains("ORG 0X100");
+        let is_boot = upper.contains("#MAKE_BOOT#") || upper.contains("ORG 7C00H");
+        let (fmt, seg, off) = if is_boot {
+            (crate::types::OutputFormat::Boot, 0x0000, 0x7C00)
+        } else if is_com {
+            (crate::types::OutputFormat::Com, 0x0700, 0x0100)
+        } else {
+            (crate::types::OutputFormat::Bin, 0x0700, 0x0100)
+        };
+
+        let mut init = crate::types::RegisterState::default();
+        init.cs = seg;
+        init.ds = seg;
+        init.es = seg;
+        init.ss = seg;
+        init.ip = off;
+        let parsed_devs = parse_start_directives(&src);
+        let byte_len = bytes.len();
+        let res = AssemblerResult {
+            ok: true,
+            format: fmt,
+            binary: bytes.clone(),
+            code_image: bytes,
+            load_segment: seg,
+            load_offset: off,
+            initial_registers: init,
+            relocations: Vec::new(),
+            binf: None,
+            symbols: Vec::new(),
+            listing: Vec::new(),
+            line_to_addr: Default::default(),
+            addr_to_line: Default::default(),
+            start_devices: parsed_devs.iter().map(|d| format!("{:?}", d)).collect(),
+            errors: Vec::new(),
+            listing_text: format!(
+                "FASM ({}) binary: {} bytes\n{}{}",
+                fasm_bin.display(),
+                byte_len,
+                stdout_s,
+                stderr_s
+            ),
+            symbol_text: String::from("(FASM external mode)"),
+        };
+
+        self.cpu.load_program(&res);
+        if !self.config.cli_args.trim().is_empty() {
+            self.cpu.set_command_line_args(&self.config.cli_args);
+        }
+        self.devices.reset(&mut self.cpu.port_bus, true);
+        if self.config.auto_open_devices {
+            for dev in parsed_devs {
+                self.devices.activate(dev, &mut self.cpu.port_bus);
+            }
+        }
+        set_text_view_text(
+            self.main_win.output_tv,
+            &format!("FASM compiled OK ({} bytes) via {}\n{}", res.binary.len(), fasm_bin.display(), stdout_s),
+        );
+        set_label_text(
+            self.main_win.status_lbl,
+            &format!("FASM OK ({} bytes)", res.binary.len()),
+        );
+        self.last_asm = Some(res);
+        if open_emulator {
+            self.emu_win.win.present();
+        }
         self.refresh_all();
     }
 

@@ -62,8 +62,10 @@ pub const GDK_KEY_PRESS_MASK: c_int = 1 << 10;
 
 pub const GTK_FILE_CHOOSER_ACTION_OPEN: c_int = 0;
 pub const GTK_FILE_CHOOSER_ACTION_SAVE: c_int = 1;
+pub const GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER: c_int = 2;
 pub const GTK_RESPONSE_ACCEPT: c_int = -3;
 pub const GTK_RESPONSE_CANCEL: c_int = -6;
+pub const GTK_PRINT_OPERATION_ACTION_PRINT_DIALOG: c_int = 0;
 
 #[repr(C)]
 pub struct GtkTextIter {
@@ -300,6 +302,29 @@ extern "C" {
         iter: *mut GtkTextIter,
         char_offset: c_int,
     );
+    pub fn gtk_text_buffer_get_iter_at_line(
+        buf: *mut GtkTextBuffer,
+        iter: *mut GtkTextIter,
+        line_number: c_int,
+    );
+    pub fn gtk_text_buffer_select_range(
+        buf: *mut GtkTextBuffer,
+        ins: *const GtkTextIter,
+        bound: *const GtkTextIter,
+    );
+    pub fn gtk_text_buffer_get_selection_bounds(
+        buf: *mut GtkTextBuffer,
+        start: *mut GtkTextIter,
+        end: *mut GtkTextIter,
+    ) -> gboolean;
+    pub fn gtk_text_view_scroll_to_iter(
+        tv: *mut GtkTextView,
+        iter: *mut GtkTextIter,
+        within_margin: c_double,
+        use_align: gboolean,
+        xalign: c_double,
+        yalign: c_double,
+    ) -> gboolean;
     pub fn gtk_text_buffer_get_insert(buf: *mut GtkTextBuffer) -> *mut c_void;
     pub fn gtk_text_buffer_get_iter_at_mark(
         buf: *mut GtkTextBuffer,
@@ -343,6 +368,28 @@ extern "C" {
         message_format: *const c_char,
         ...
     ) -> *mut GtkWidget;
+    pub fn gtk_print_operation_new() -> *mut c_void;
+    pub fn gtk_print_operation_set_n_pages(op: *mut c_void, n_pages: c_int);
+    pub fn gtk_print_operation_set_job_name(op: *mut c_void, job_name: *const c_char);
+    pub fn gtk_print_operation_run(
+        op: *mut c_void,
+        action: c_int,
+        parent: *mut GtkWindow,
+        error: *mut *mut c_void,
+    ) -> c_int;
+    pub fn gtk_print_context_get_cairo_context(context: *mut c_void) -> *mut cairo_t;
+    pub fn gtk_print_context_get_height(context: *mut c_void) -> c_double;
+}
+
+pub unsafe fn show_info_dialog(parent: *mut GtkWindow, title: &str, message: &str) {
+    let fmt = cstr("%s");
+    let msg = cstr(message);
+    let ttl = cstr(title);
+    // GTK_DIALOG_MODAL = 1, GTK_MESSAGE_INFO = 0, GTK_BUTTONS_OK = 1
+    let dlg = gtk_message_dialog_new(parent, 1, 0, 1, fmt.as_ptr(), msg.as_ptr());
+    gtk_window_set_title(dlg, ttl.as_ptr());
+    gtk_dialog_run(dlg);
+    gtk_widget_destroy(dlg);
 }
 
 pub unsafe fn show_error_dialog(parent: *mut GtkWindow, title: &str, message: &str) {

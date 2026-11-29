@@ -21,15 +21,13 @@ assets = [
 ]
 
 [package.metadata.generate-rpm]
+auto-req = true
 assets = [
     { source = "target/release/emu8086-native", dest = "/usr/bin/emu8086-native", mode = "755" },
     { source = "target/release/emu8086-lsp", dest = "/usr/bin/emu8086-lsp", mode = "755" },
     { source = "../packaging/emu8086-native/emu8086-native.desktop", dest = "/usr/share/applications/emu8086-native.desktop", mode = "644" },
     { source = "../packaging/emu8086-native/emu8086-native.svg", dest = "/usr/share/icons/hicolor/scalable/apps/emu8086-native.svg", mode = "644" },
 ]
-[package.metadata.generate-rpm.requires]
-gtk3 = "*"
-cairo = "*"
 
 [features]
 default = ["gtk-gui"]

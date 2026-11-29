@@ -319,6 +319,140 @@ impl Cpu8086 {
         }
     }
 
+    /// Writes MS-DOS PSP command tail at `PSP:0080h` (`[len, ' ', ...args, 0x0D]`).
+    /// Note: `psp_seg` is `regs.cs` for `.COM` or `load_segment - 0x10` for `.EXE`.
+    pub fn set_command_line_args(&mut self, args: &str) {
+        let psp_seg = match self.last_loaded_program.as_ref().map(|p| p.format) {
+            Some(OutputFormat::Exe) => self
+                .last_loaded_program
+                .as_ref()
+                .map(|p| p.load_segment.wrapping_sub(0x10))
+                .unwrap_or(self.regs.ds),
+            _ => self.regs.cs,
+        };
+        let trimmed = args.trim();
+        let mut tail: Vec<u8> = Vec::new();
+        if !trimmed.is_empty() {
+            tail.push(b' ');
+            for &b in trimmed.as_bytes() {
+                if tail.len() >= 126 {
+                    break;
+                }
+                tail.push(b);
+            }
+        }
+        let len = tail.len() as u8;
+        self.write_phys8(phys_addr(psp_seg, 0x0080), len);
+        for (i, &b) in tail.iter().enumerate() {
+            self.write_phys8(phys_addr(psp_seg, 0x0081 + i as u16), b);
+        }
+        self.write_phys8(phys_addr(psp_seg, 0x0081 + len as u16), 0x0D);
+    }
+
+    /// Boots sector 1 (C=0, H=0, S=1) from `VirtualFloppy` to `0000:7C00` (IBM PC IPL).
+    pub fn boot_from_floppy(&mut self) {
+        let saved_floppy = self.floppy.data.clone();
+        self.reset();
+        self.floppy.data = saved_floppy;
+        let sector0 = &self.floppy.data[..VirtualFloppy::SECTOR_SIZE];
+        let base = phys_addr(0x0000, 0x7C00);
+        self.ram[base..base + VirtualFloppy::SECTOR_SIZE].copy_from_slice(sector0);
+        self.regs = RegisterState {
+            ax: 0,
+            bx: 0,
+            cx: 0,
+            dx: 0x0000, // DL = 00h (Floppy A:)
+            sp: 0x7C00,
+            bp: 0,
+            si: 0,
+            di: 0,
+            cs: 0x0000,
+            ds: 0x0000,
+            es: 0x0000,
+            ss: 0x0000,
+            ip: 0x7C00,
+            flags: flag_masks::BASE_8086 | flag_masks::IF,
+        };
+        self.prev_regs = self.regs;
+        self.status = CpuStatus::Ready;
+    }
+
+    pub fn to_snapshot(&self) -> CpuSnapshot {
+        CpuSnapshot {
+            magic: "emu8086-state-v1".to_string(),
+            regs: self.regs,
+            prev_regs: self.prev_regs,
+            ram_rle: rle_encode(&self.ram),
+            floppy_rle: rle_encode(&self.floppy.data),
+            vdrive: self.vdrive.clone_state(),
+            status: self.status,
+            error_message: self.error_message.clone(),
+            exit_code: self.exit_code,
+            step_count: self.step_count,
+            breakpoints: self.breakpoints.iter().copied().collect(),
+            watchpoints: self.watchpoints.iter().copied().collect(),
+            stack_annotations: self
+                .stack_annotations
+                .iter()
+                .map(|(&k, v)| (k, v.clone()))
+                .collect(),
+            stop_condition: self.stop_condition.clone(),
+            dta_segment: self.dta_segment,
+            dta_offset: self.dta_offset,
+            dos_mem_blocks: self.dos_mem_blocks.clone(),
+            screen: self.screen.clone(),
+            mouse: self.mouse,
+            fpu: self.fpu.clone(),
+            last_alu_op: self.last_alu_op.clone(),
+            last_loaded_program: self.last_loaded_program.clone(),
+        }
+    }
+
+    pub fn from_snapshot(&mut self, snap: &CpuSnapshot) -> Result<(), String> {
+        if snap.magic != "emu8086-state-v1" {
+            return Err(format!("Unsupported state magic: {}", snap.magic));
+        }
+        let ram = rle_decode(&snap.ram_rle, RAM_SIZE)?;
+        let floppy = rle_decode(&snap.floppy_rle, VirtualFloppy::TOTAL_BYTES)?;
+        self.ram = ram;
+        self.floppy.data = floppy;
+        self.vdrive.restore_state(&snap.vdrive);
+        self.regs = snap.regs;
+        self.prev_regs = snap.prev_regs;
+        self.status = snap.status;
+        self.error_message = snap.error_message.clone();
+        self.exit_code = snap.exit_code;
+        self.step_count = snap.step_count;
+        self.breakpoints = snap.breakpoints.iter().copied().collect();
+        self.watchpoints = snap.watchpoints.iter().copied().collect();
+        self.stack_annotations = snap.stack_annotations.iter().cloned().collect();
+        self.stop_condition = snap.stop_condition.clone();
+        self.dta_segment = snap.dta_segment;
+        self.dta_offset = snap.dta_offset;
+        self.dos_mem_blocks = snap.dos_mem_blocks.clone();
+        self.screen = snap.screen.clone();
+        self.mouse = snap.mouse;
+        self.fpu = snap.fpu.clone();
+        self.last_alu_op = snap.last_alu_op.clone();
+        self.last_loaded_program = snap.last_loaded_program.clone();
+        self.undo_history.clear();
+        self.active_undo = None;
+        Ok(())
+    }
+
+    pub fn save_state_file(&self, path: &std::path::Path) -> Result<(), String> {
+        let snap = self.to_snapshot();
+        let json = serde_json::to_string(&snap).map_err(|e| format!("serialize state: {}", e))?;
+        std::fs::write(path, json).map_err(|e| format!("write state: {}", e))
+    }
+
+    pub fn load_state_file(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let json = std::fs::read_to_string(path).map_err(|e| format!("read state: {}", e))?;
+        let snap: CpuSnapshot =
+            serde_json::from_str(&json).map_err(|e| format!("parse state: {}", e))?;
+        self.from_snapshot(&snap)
+    }
+
     pub fn can_step_back(&self) -> bool {
         !self.undo_history.is_empty()
     }
@@ -4028,4 +4162,91 @@ mod tests {
         cpu.reset();
         assert!(cpu.stack_annotations.is_empty());
     }
+
+    #[test]
+    fn test_snapshot_roundtrip_cli_args_and_floppy_boot() {
+        let mut cpu = Cpu8086::new();
+        let res = crate::assembler::assemble("org 100h\nmov ax, 1234h\nret\n");
+        assert!(res.ok);
+        cpu.load_program(&res);
+        cpu.set_command_line_args("/v test");
+        assert_eq!(cpu.read_phys8(phys_addr(cpu.regs.cs, 0x0080)), 8);
+        assert_eq!(cpu.read_phys8(phys_addr(cpu.regs.cs, 0x0081)), b' ');
+        assert_eq!(cpu.read_phys8(phys_addr(cpu.regs.cs, 0x0089)), 0x0D);
+
+        cpu.step();
+        let snap = cpu.to_snapshot();
+        let json = serde_json::to_string(&snap).unwrap();
+        let parsed: CpuSnapshot = serde_json::from_str(&json).unwrap();
+        let mut cpu2 = Cpu8086::new();
+        cpu2.from_snapshot(&parsed).unwrap();
+        assert_eq!(cpu2.regs.ax, 0x1234);
+        assert_eq!(cpu2.step_count, 1);
+
+        let boot_bytes = [0xB8u8, 0x41, 0x0E, 0xCD, 0x10, 0xF4];
+        assert_eq!(cpu2.floppy.write_bin_chs(0, 0, 1, &boot_bytes).unwrap(), 1);
+        cpu2.boot_from_floppy();
+        assert_eq!(cpu2.regs.cs, 0x0000);
+        assert_eq!(cpu2.regs.ip, 0x7C00);
+        assert_eq!(cpu2.read_phys8(phys_addr(0x0000, 0x7C00)), 0xB8);
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CpuSnapshot {
+    pub magic: String,
+    pub regs: RegisterState,
+    pub prev_regs: RegisterState,
+    pub ram_rle: Vec<(u32, u8)>,
+    pub floppy_rle: Vec<(u32, u8)>,
+    pub vdrive: VDriveSnapshot,
+    pub status: CpuStatus,
+    pub error_message: Option<String>,
+    pub exit_code: u8,
+    pub step_count: u64,
+    pub breakpoints: Vec<usize>,
+    pub watchpoints: Vec<usize>,
+    pub stack_annotations: Vec<(u16, StackAnnotation)>,
+    pub stop_condition: StopCondition,
+    pub dta_segment: u16,
+    pub dta_offset: u16,
+    pub dos_mem_blocks: Vec<(u16, u16)>,
+    pub screen: ScreenState,
+    pub mouse: MouseState,
+    pub fpu: FpuState,
+    pub last_alu_op: AluLastOp,
+    pub last_loaded_program: Option<AssemblerResult>,
+}
+
+fn rle_encode(data: &[u8]) -> Vec<(u32, u8)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < data.len() {
+        let b = data[i];
+        let mut run = 1u32;
+        while i + (run as usize) < data.len() && data[i + (run as usize)] == b {
+            run += 1;
+        }
+        out.push((run, b));
+        i += run as usize;
+    }
+    out
+}
+
+fn rle_decode(runs: &[(u32, u8)], expected_len: usize) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(expected_len);
+    for &(cnt, b) in runs {
+        if out.len() + (cnt as usize) > expected_len {
+            return Err("RLE snapshot overflows buffer".into());
+        }
+        out.resize(out.len() + (cnt as usize), b);
+    }
+    if out.len() != expected_len {
+        return Err(format!(
+            "RLE snapshot length mismatch: got {}, expected {}",
+            out.len(),
+            expected_len
+        ));
+    }
+    Ok(out)
 }

@@ -90,6 +90,9 @@ pub struct AuxWindows {
     pub cond_entry: *mut GtkWidget,
     pub cond_enabled_cb: *mut GtkWidget,
     pub cond_status_lbl: *mut GtkWidget,
+
+    pub dta_win: Win95Window,
+    pub dta_tv: *mut GtkWidget,
 }
 
 unsafe fn make_scrolled_tv(editable: bool) -> (*mut GtkWidget, *mut GtkWidget) {
@@ -468,6 +471,17 @@ impl AuxWindows {
             false,
             Some(on_state_change),
         );
+        // 14. frmDOS_FILE (DTA & Open DOS Handles Inspector)
+        let dta_win = Win95Window::new(
+            "dos_dta",
+            "DOS File System & DTA",
+            500,
+            320,
+            false,
+            Some(on_state_change),
+        );
+        let (sw_dta, dta_tv) = make_scrolled_tv(false);
+        gtk_box_pack_start(dta_win.content_box, sw_dta, GTRUE, GTRUE, 4);
         let cb_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
         gtk_container_set_border_width(cb_box, 8);
         let cond_enabled_cb =
@@ -544,6 +558,8 @@ impl AuxWindows {
             cond_entry,
             cond_enabled_cb,
             cond_status_lbl,
+            dta_win,
+            dta_tv,
         }
     }
 
@@ -720,6 +736,38 @@ impl AuxWindows {
             set_text_view_text(self.sym_tv, &res.symbol_text);
             set_text_view_text(self.list_tv, &res.listing_text);
         }
+
+        // DTA & Open DOS Handles
+        let drv_ch = (b'A' + (cpu.vdrive.current_drive as u8).min(5)) as char;
+        let cwd = &cpu.vdrive.cwds[cpu.vdrive.current_drive.min(5)];
+        let mut dta_txt = format!(
+            "Current DOS Drive: {}:\\{}\nDTA Address:       {:04X}:{:04X}\n\nOpen DOS Handles:\n",
+            drv_ch, cwd, cpu.dta_segment, cpu.dta_offset
+        );
+        let handles = cpu.vdrive.open_handles_summary();
+        if handles.is_empty() {
+            dta_txt.push_str("  (none)\n");
+        } else {
+            for (h, path, pos, mode) in handles {
+                dta_txt.push_str(&format!(
+                    "  Handle {:04X}h  mode={}  pos={}  {}\n",
+                    h, mode, pos, path
+                ));
+            }
+        }
+        dta_txt.push_str("\nDTA Buffer (64 bytes):\n");
+        for row in 0..4u16 {
+            let roff = cpu.dta_offset.wrapping_add(row * 16);
+            dta_txt.push_str(&format!("{:04X}:{:04X}  ", cpu.dta_segment, roff));
+            let mut asc = String::new();
+            for col in 0..16u16 {
+                let b = cpu.read_mem8(cpu.dta_segment, roff.wrapping_add(col));
+                dta_txt.push_str(&format!("{:02X} ", b));
+                asc.push(if (0x20..=0x7E).contains(&b) { b as char } else { '.' });
+            }
+            dta_txt.push_str(&format!(" |{}|\n", asc));
+        }
+        set_text_view_text(self.dta_tv, &dta_txt);
     }
 }
 
@@ -802,7 +850,7 @@ unsafe extern "C" fn on_alu_draw(
         cairo_stroke(cr);
 
         cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
-        cairo_set_font(cr, "DejaVu Sans Mono", 11.0, true);
+        cairo_set_font(cr, crate::platform::mono_font_family(), 11.0, true);
         cairo_text(cr, 20.0, 36.0, &format!("OP A ({}): {:04X}h", op_a_lbl, op_a_v));
         cairo_text(cr, 20.0, 56.0, &format!("Bin: {:016b}", op_a_v));
         cairo_text(cr, w - 186.0, 36.0, &format!("OP B ({}): {:04X}h", op_b_lbl, op_b_v));
@@ -952,13 +1000,13 @@ unsafe extern "C" fn on_stack_draw(
     cairo_line_to(cr, w, hdr_h - 0.5);
     cairo_stroke(cr);
 
-    cairo_select_font_face(cr, cstr("DejaVu Sans Mono").as_ptr(), 0, 1);
+    cairo_select_font_face(cr, cstr(crate::platform::mono_font_family()).as_ptr(), 0, 1);
     cairo_set_font_size(cr, 11.0);
     cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
     cairo_move_to(cr, 8.0, 15.0);
     cairo_show_text(cr, cstr("SS:OFF     HEX     DEC     ASCII").as_ptr());
 
-    cairo_select_font_face(cr, cstr("DejaVu Sans Mono").as_ptr(), 0, 0);
+    cairo_select_font_face(cr, cstr(crate::platform::mono_font_family()).as_ptr(), 0, 0);
     cairo_set_font_size(cr, 11.5);
 
     with_app(|app| {
@@ -1048,7 +1096,7 @@ unsafe extern "C" fn on_orig_draw(
     cairo_line_to(cr, gutter_w - 0.5, h);
     cairo_stroke(cr);
 
-    cairo_select_font_face(cr, cstr("DejaVu Sans Mono").as_ptr(), 0, 0);
+    cairo_select_font_face(cr, cstr(crate::platform::mono_font_family()).as_ptr(), 0, 0);
     cairo_set_font_size(cr, 12.0);
 
     with_app(|app| {

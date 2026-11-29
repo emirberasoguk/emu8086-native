@@ -34,6 +34,8 @@ jobs:
           cargo deb -p emu8086-native --no-build --output dist/emu8086-native-linux-x86_64.deb
           cargo generate-rpm -p src-tauri -o dist/emu8086-native-linux-x86_64.rpm
           tar -czf dist/emu8086-native-linux-x86_64.tar.gz -C target/release emu8086-native emu8086-lsp
+          cp packaging/emu8086-native/install-linux.sh dist/install-linux.sh
+          chmod +x dist/install-linux.sh
       - uses: actions/upload-artifact@v4
         with:
           name: emu8086-native-linux
@@ -97,11 +99,11 @@ jobs:
           BREW_PREFIX="$(brew --prefix)"
           export PKG_CONFIG_PATH="$BREW_PREFIX/lib/pkgconfig:$BREW_PREFIX/share/pkgconfig"
           RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/h" cargo build --release -p emu8086-native -p emu8086-lsp
-      - name: Bundle .app (with dylibs + GTK3 schemas) and create .dmg
+      - name: Bundle .app (with dylibs, GTK3 schemas, gdk-pixbuf loaders & icons) and create .dmg
         run: |
           BREW_PREFIX="$(brew --prefix)"
           APP="dist/emu8086-native.app"
-          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources/share/glib-2.0"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources/share/glib-2.0" "$APP/Contents/Resources/share/icons" "$APP/Contents/Resources/lib/gdk-pixbuf-2.0/loaders"
           cp target/release/emu8086-native "$APP/Contents/MacOS/emu8086-native-bin"
           cp target/release/emu8086-lsp "$APP/Contents/MacOS/emu8086-lsp"
           cp packaging/emu8086-native/macos-launcher.sh "$APP/Contents/MacOS/emu8086-native"
@@ -109,6 +111,19 @@ jobs:
           cp packaging/emu8086-native/Info.plist "$APP/Contents/Info.plist"
           dylibbundler -od -b -x "$APP/Contents/MacOS/emu8086-native-bin" -d "$APP/Contents/Frameworks" -p @executable_path/../Frameworks/
           cp -R "$BREW_PREFIX/share/glib-2.0/schemas" "$APP/Contents/Resources/share/glib-2.0/"
+          if [ -d "$BREW_PREFIX/share/icons/hicolor" ]; then
+            cp -R "$BREW_PREFIX/share/icons/hicolor" "$APP/Contents/Resources/share/icons/"
+          fi
+          PIXBUF_DIR="$(pkg-config --variable=gdk_pixbuf_moduledir gdk-pixbuf-2.0 2>/dev/null || true)"
+          if [ -n "$PIXBUF_DIR" ] && [ -d "$PIXBUF_DIR" ]; then
+            cp -R "$PIXBUF_DIR/"*.so "$APP/Contents/Resources/lib/gdk-pixbuf-2.0/loaders/" 2>/dev/null || true
+            for loader in "$APP/Contents/Resources/lib/gdk-pixbuf-2.0/loaders/"*.so; do
+              [ -f "$loader" ] && dylibbundler -of -b -x "$loader" -d "$APP/Contents/Frameworks" -p @executable_path/../Frameworks/ || true
+            done
+            GDK_PIXBUF_MODULEDIR="$APP/Contents/Resources/lib/gdk-pixbuf-2.0/loaders" \
+              gdk-pixbuf-query-loaders | sed "s|$PWD/$APP/Contents|__CONTENTS__|g; s|$APP/Contents|__CONTENTS__|g" \
+              > "$APP/Contents/Resources/lib/gdk-pixbuf-2.0/loaders.cache.in" || true
+          fi
           hdiutil create -volname "emu8086 Native" -srcfolder "$APP" -ov -format UDZO dist/emu8086-native-macos-arm64.dmg
       - uses: actions/upload-artifact@v4
         with:

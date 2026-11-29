@@ -272,6 +272,16 @@ impl VirtualDrive {
         self.files[r.drive].get(&r.rel_path)
     }
 
+    pub fn open_handles_summary(&self) -> Vec<(u16, String, usize, u8)> {
+        self.handles
+            .iter()
+            .map(|(&h, oh)| {
+                let drive_ch = (b'A' + (oh.drive as u8).min(5)) as char;
+                (h, format!("{}:\\{}", drive_ch, oh.path), oh.pos, oh.mode)
+            })
+            .collect()
+    }
+
     pub fn clone_state(&self) -> VDriveSnapshot {
         let mut files = Vec::new();
         for d in 0..6 {
@@ -807,6 +817,49 @@ impl VirtualFloppy {
         }
         self.data[start..start + len].copy_from_slice(&src[..len]);
         true
+    }
+
+    pub fn write_bin_chs(
+        &mut self,
+        cyl: usize,
+        head: usize,
+        sector: usize,
+        bytes: &[u8],
+    ) -> Result<usize, String> {
+        let Some(start_lba) = self.chs_to_lba(cyl, head, sector) else {
+            return Err(format!("Invalid CHS ({}, {}, {})", cyl, head, sector));
+        };
+        let start_byte = start_lba * Self::SECTOR_SIZE;
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        let sectors_needed = (bytes.len() + Self::SECTOR_SIZE - 1) / Self::SECTOR_SIZE;
+        let total_write = sectors_needed * Self::SECTOR_SIZE;
+        if start_byte + total_write > self.data.len() {
+            return Err(format!(
+                "Image ({} bytes) exceeds 1.44MB floppy capacity from LBA {}",
+                bytes.len(),
+                start_lba
+            ));
+        }
+        self.data[start_byte..start_byte + total_write].fill(0);
+        self.data[start_byte..start_byte + bytes.len()].copy_from_slice(bytes);
+        Ok(sectors_needed)
+    }
+
+    pub fn load_from_file(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("read floppy image: {}", e))?;
+        self.data.fill(0);
+        let n = bytes.len().min(Self::TOTAL_BYTES);
+        self.data[..n].copy_from_slice(&bytes[..n]);
+        Ok(())
+    }
+
+    pub fn save_to_file(&self, path: &std::path::Path) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("create floppy dir: {}", e))?;
+        }
+        std::fs::write(path, &self.data).map_err(|e| format!("write floppy image: {}", e))
     }
 }
 

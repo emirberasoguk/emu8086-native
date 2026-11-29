@@ -35,6 +35,11 @@ pub struct ToolWindows {
     pub ascii_info: *mut GtkWidget,
 
     pub options_win: Win95Window,
+    pub opt_syntax_cb: *mut GtkWidget,
+    pub opt_auto_dev_cb: *mut GtkWidget,
+    pub opt_output_entry: *mut GtkWidget,
+    pub opt_fasm_entry: *mut GtkWidget,
+    pub opt_status_lbl: *mut GtkWidget,
     pub about_win: Win95Window,
 }
 
@@ -244,8 +249,8 @@ impl ToolWindows {
         let options_win = Win95Window::new(
             "options",
             "options",
-            360,
-            200,
+            440,
+            260,
             false,
             Some(on_state_change),
         );
@@ -253,24 +258,55 @@ impl ToolWindows {
         gtk_container_set_border_width(opt_box, 10);
         gtk_box_pack_start(
             opt_box,
-            new_label("emu8086 v4.08 Native Rust Win95 Engine Options"),
+            new_label("emu8086 v4.08 Cross-Platform Native Options"),
             GFALSE,
             GFALSE,
             2,
         );
-        gtk_box_pack_start(
-            opt_box,
-            gtk_check_button_new_with_label(cstr("Syntax Highlighting & Monospace Editor").as_ptr()),
-            GFALSE,
-            GFALSE,
-            2,
+        let init_cfg = crate::platform::AppConfig::load();
+        let opt_syntax_cb =
+            gtk_check_button_new_with_label(cstr("Syntax Highlighting & Monospace Editor").as_ptr());
+        gtk_toggle_button_set_active(
+            opt_syntax_cb,
+            if init_cfg.syntax_highlighting { GTRUE } else { GFALSE },
         );
-        gtk_box_pack_start(
-            opt_box,
-            gtk_check_button_new_with_label(cstr("Auto-open #start=...# Virtual Devices").as_ptr()),
-            GFALSE,
-            GFALSE,
-            2,
+        let opt_auto_dev_cb =
+            gtk_check_button_new_with_label(cstr("Auto-open #start=...# Virtual Devices").as_ptr());
+        gtk_toggle_button_set_active(
+            opt_auto_dev_cb,
+            if init_cfg.auto_open_devices { GTRUE } else { GFALSE },
+        );
+        gtk_box_pack_start(opt_box, opt_syntax_cb, GFALSE, GFALSE, 2);
+        gtk_box_pack_start(opt_box, opt_auto_dev_cb, GFALSE, GFALSE, 2);
+
+        let og = gtk_grid_new();
+        gtk_grid_set_row_spacing(og, 4);
+        gtk_grid_set_column_spacing(og, 6);
+        let opt_output_entry = gtk_entry_new();
+        gtk_widget_set_hexpand(opt_output_entry, GTRUE);
+        set_entry_text(opt_output_entry, &init_cfg.output_dir);
+        let opt_fasm_entry = gtk_entry_new();
+        gtk_widget_set_hexpand(opt_fasm_entry, GTRUE);
+        set_entry_text(opt_fasm_entry, &init_cfg.fasm_path);
+        gtk_grid_attach(og, new_label("Output Dir:"), 0, 0, 1, 1);
+        gtk_grid_attach(og, opt_output_entry, 1, 0, 1, 1);
+        gtk_grid_attach(og, new_label("FASM Binary:"), 0, 1, 1, 1);
+        gtk_grid_attach(og, opt_fasm_entry, 1, 1, 1, 1);
+        gtk_box_pack_start(opt_box, og, GFALSE, GFALSE, 4);
+
+        let btn_save_opt = new_button("Save Options");
+        let opt_status_lbl = new_label("Config: ready");
+        add_class(opt_status_lbl, "win95-status");
+        gtk_label_set_xalign(opt_status_lbl, 0.0);
+        gtk_box_pack_start(opt_box, btn_save_opt, GFALSE, GFALSE, 2);
+        gtk_box_pack_start(opt_box, opt_status_lbl, GFALSE, GFALSE, 2);
+        connect_signal(
+            btn_save_opt,
+            "clicked",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_save_options_clicked,
+            ),
+            std::ptr::null_mut(),
         );
         gtk_box_pack_start(options_win.content_box, opt_box, GTRUE, GTRUE, 4);
 
@@ -287,7 +323,7 @@ impl ToolWindows {
         gtk_container_set_border_width(ab, 12);
         gtk_box_pack_start(
             ab,
-            new_label("emu8086 v4.08 - Pure Rust Native Linux Edition"),
+            new_label("emu8086 v4.08 - Pure Rust Cross-Platform Edition"),
             GFALSE,
             GFALSE,
             2,
@@ -330,6 +366,11 @@ impl ToolWindows {
             ascii_canvas,
             ascii_info,
             options_win,
+            opt_syntax_cb,
+            opt_auto_dev_cb,
+            opt_output_entry,
+            opt_fasm_entry,
+            opt_status_lbl,
             about_win,
         };
         tools.update_evaluator();
@@ -406,6 +447,21 @@ impl ToolWindows {
         }
         self.conv_updating = false;
     }
+}
+
+unsafe extern "C" fn on_save_options_clicked(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        app.config.syntax_highlighting =
+            gtk_toggle_button_get_active(app.tools.opt_syntax_cb) != 0;
+        app.config.auto_open_devices =
+            gtk_toggle_button_get_active(app.tools.opt_auto_dev_cb) != 0;
+        app.config.output_dir = get_entry_text(app.tools.opt_output_entry);
+        app.config.fasm_path = get_entry_text(app.tools.opt_fasm_entry);
+        match app.config.save() {
+            Ok(()) => set_label_text(app.tools.opt_status_lbl, "Saved options to config.json"),
+            Err(e) => set_label_text(app.tools.opt_status_lbl, &format!("Error: {}", e)),
+        }
+    });
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
