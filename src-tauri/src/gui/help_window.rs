@@ -691,7 +691,10 @@ impl HelpWindow {
         gtk_box_pack_start(win.content_box, body, GTRUE, GTRUE, 2);
 
         // 3. Status bar
-        let status_lbl = new_label("emu8086 v4.08 Built-in Reference | Press F1 in Editor for context help");
+        let status_lbl = new_label(&format!(
+            "emu8086-native v{} Built-in Reference | Press F1 in Editor for context help",
+            env!("CARGO_PKG_VERSION")
+        ));
         add_class(status_lbl, "win95-status");
         gtk_label_set_xalign(status_lbl, 0.0);
         gtk_box_pack_start(win.content_box, status_lbl, GFALSE, GFALSE, 1);

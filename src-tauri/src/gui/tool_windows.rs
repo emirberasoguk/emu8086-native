@@ -259,7 +259,7 @@ impl ToolWindows {
         gtk_box_pack_start(
             opt_box,
             new_label(&format!(
-                "emu8086-native v{} (v4.08 parity) Options",
+                "emu8086-native v{} Options",
                 env!("CARGO_PKG_VERSION")
             )),
             GFALSE,
@@ -314,10 +314,7 @@ impl ToolWindows {
         gtk_box_pack_start(options_win.content_box, opt_box, GTRUE, GTRUE, 4);
 
         // 5. About Window
-        let about_title = format!(
-            "about emu8086-native v{} (v4.08 parity)",
-            env!("CARGO_PKG_VERSION")
-        );
+        let about_title = format!("about emu8086-native v{}", env!("CARGO_PKG_VERSION"));
         let about_win = Win95Window::new(
             "about",
             &about_title,
@@ -331,7 +328,7 @@ impl ToolWindows {
         gtk_box_pack_start(
             ab,
             new_label(&format!(
-                "emu8086-native v{} (emu8086 v4.08 parity) - Pure Rust Edition",
+                "emu8086-native v{} - Pure Rust Cross-Platform Edition",
                 env!("CARGO_PKG_VERSION")
             )),
             GFALSE,
