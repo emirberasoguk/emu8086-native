@@ -186,6 +186,27 @@ pub fn is_register_name(upper: &str) -> bool {
     reg8_code(upper).is_some() || reg16_code(upper).is_some() || segreg_code(upper).is_some()
 }
 
+fn has_standalone_reg(tokens: &[Token]) -> bool {
+    let mut depth: usize = 0;
+    for (idx, tok) in tokens.iter().enumerate() {
+        match tok.kind {
+            TokenKind::LParen | TokenKind::LBracket => depth += 1,
+            TokenKind::RParen | TokenKind::RBracket => depth = depth.saturating_sub(1),
+            TokenKind::Ident if depth == 0 && is_register_name(&tok.upper) => {
+                let prev_ok = idx == 0
+                    || matches!(tokens[idx - 1].kind, TokenKind::Plus | TokenKind::Minus);
+                let next_ok = idx + 1 >= tokens.len()
+                    || matches!(tokens[idx + 1].kind, TokenKind::Plus | TokenKind::Minus);
+                if prev_ok && next_ok {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 pub fn parse_operand(tokens: &[Token], ctx: &ExprContext) -> Result<ParsedOperand, String> {
     if tokens.is_empty() {
         return Err("Empty operand".to_string());
@@ -318,66 +339,68 @@ pub fn parse_operand(tokens: &[Token], ctx: &ExprContext) -> Result<ParsedOperan
         }
     }
 
-    // Check if operand contains memory brackets `[...]` (including `var[bx]`, `[bx][si]`, `[bx+si+4]`),
+    // Check if operand contains memory brackets `[...]` (including `var[bx]`, `[bx][si]`, `[bx+si+4]`)
+    // or bracketless register addressing (`var+si`, `bx+si`, `var+bx+4`),
     // unless `OFFSET` is present (e.g. `OFFSET t2[2]`, which is an immediate offset expression).
     let has_offset = rest
         .iter()
         .any(|t| t.kind == TokenKind::Ident && t.upper == "OFFSET");
     let has_bracket = rest.iter().any(|t| t.kind == TokenKind::LBracket);
-    if has_bracket && !has_offset {
+    if !has_offset && (has_bracket || has_standalone_reg(rest)) {
         let mut base: Option<BaseReg> = None;
         let mut index: Option<IndexReg> = None;
         let mut disp_tokens: Vec<Token> = Vec::new();
         let mut sym_size: Option<u8> = None;
 
         let mut in_bracket = false;
-        let mut bracket_groups: Vec<Vec<Token>> = Vec::new();
-        let mut current_bracket: Vec<Token> = Vec::new();
-        let mut outside_tokens: Vec<Token> = Vec::new();
+        let mut groups: Vec<Vec<Token>> = Vec::new();
+        let mut current: Vec<Token> = Vec::new();
 
         for tok in rest {
             if tok.kind == TokenKind::LBracket {
                 if in_bracket {
                     return Err("Nested brackets are invalid".to_string());
                 }
+                if !current.is_empty() {
+                    groups.push(std::mem::take(&mut current));
+                }
                 in_bracket = true;
-                current_bracket = Vec::new();
             } else if tok.kind == TokenKind::RBracket {
                 if !in_bracket {
                     return Err("Unmatched ]".to_string());
                 }
                 in_bracket = false;
-                bracket_groups.push(current_bracket);
-                current_bracket = Vec::new();
-            } else if in_bracket {
-                current_bracket.push(tok.clone());
+                groups.push(std::mem::take(&mut current));
             } else {
-                outside_tokens.push(tok.clone());
+                current.push(tok.clone());
             }
         }
         if in_bracket {
             return Err("Unclosed [".to_string());
         }
-
-        if !outside_tokens.is_empty() {
-            disp_tokens.extend(outside_tokens);
+        if !current.is_empty() {
+            groups.push(current);
         }
 
-        for grp in &bracket_groups {
+        let mut pending_sign: Option<bool> = None;
+        for grp in &groups {
             let mut idx = 0;
-            let mut is_plus = true;
+            let mut is_plus = pending_sign.take().unwrap_or(true);
             while idx < grp.len() {
                 let t = &grp[idx];
                 if t.kind == TokenKind::Plus {
                     is_plus = true;
+                    pending_sign = Some(true);
                     idx += 1;
                     continue;
                 }
                 if t.kind == TokenKind::Minus {
                     is_plus = false;
+                    pending_sign = Some(false);
                     idx += 1;
                     continue;
                 }
+                pending_sign = None;
 
                 let next_is_term_end = idx + 1 >= grp.len()
                     || grp[idx + 1].kind == TokenKind::Plus
@@ -408,7 +431,7 @@ pub fn parse_operand(tokens: &[Token], ctx: &ExprContext) -> Result<ParsedOperan
                         idx += 1;
                         continue;
                     }
-                    if reg16_code(&t.upper).is_some() || reg8_code(&t.upper).is_some() {
+                    if is_register_name(&t.upper) {
                         return Err(format!(
                             "Invalid index/base register '{}' in memory operand",
                             t.upper
@@ -446,6 +469,10 @@ pub fn parse_operand(tokens: &[Token], ctx: &ExprContext) -> Result<ParsedOperan
                     idx += 1;
                 }
             }
+        }
+
+        if pending_sign.is_some() {
+            return Err("Incomplete memory operand".to_string());
         }
 
         let mut disp_value = 0i64;

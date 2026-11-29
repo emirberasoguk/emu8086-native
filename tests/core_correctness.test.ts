@@ -129,4 +129,62 @@ describe('Core & Correctness Audit Regression Suite', () => {
     expect(cpu.regs.ax).toBe(0x0ffe);
     expect(cpu.status).toBe('halted');
   });
+
+  it('assembles and executes bracketless var+register addressing identically to bracketed syntax', () => {
+    const bracketless = `org 100h
+mov cx, 5
+mov si, 4
+mov di, 0
+dongu:
+mov al ,sayilar+si
+cbw
+mov genis+di, ax
+inc di
+inc di
+dec si
+loop dongu
+mov cx, 5
+mov si, 8
+mov di, 0
+mov ax, genis+si
+dongu2:
+mov kumulatif+di , ax
+dec si
+dec si
+inc di
+inc di
+add ax, genis+si
+loop dongu2
+ret
+sayilar db  100, 90, -120, 110, -70
+genis dw ?, ?, ?, ?, ?
+kumulatif dw ?, ?, ?, ?, ?
+`;
+    const bracketed = bracketless
+      .replaceAll('sayilar+si', '[sayilar+si]')
+      .replaceAll('genis+di', '[genis+di]')
+      .replaceAll('genis+si', '[genis+si]')
+      .replaceAll('kumulatif+di', '[kumulatif+di]');
+
+    const r1 = assemble(bracketless);
+    const r2 = assemble(bracketed);
+    expect(r1.errors).toEqual([]);
+    expect(r2.errors).toEqual([]);
+    expect(r1.ok).toBe(true);
+    expect(Array.from(r1.binary)).toEqual(Array.from(r2.binary));
+
+    const cpu = new Cpu8086();
+    cpu.loadProgram(r1);
+    cpu.runBatch(500);
+    expect(cpu.status).toBe('halted');
+
+    const kumSym = r1.symbols.find((s) => s.name === 'KUMULATIF');
+    expect(kumSym).toBeDefined();
+    const readS16 = (off: number) => {
+      const v = cpu.readPhys16(physAddr(cpu.regs.ds, off));
+      return v >= 0x8000 ? v - 0x10000 : v;
+    };
+    const kum = [0, 2, 4, 6, 8].map((d) => readS16(kumSym!.offset + d));
+    expect(kum).toEqual([100, 190, 70, 180, 110]);
+  });
 });
