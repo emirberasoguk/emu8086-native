@@ -8,7 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BIN_DIR="${HOME}/.local/bin"
 APP_DIR="${HOME}/.local/share/applications"
-ICON_DIR="${HOME}/.local/share/icons/hicolor/scalable/apps"
+ICON_DIR="${HOME}/.local/share/icons/hicolor/128x128/apps"
 
 NO_BUILD=0
 if [ "${1:-}" = "--no-build" ]; then
@@ -37,7 +37,9 @@ atomic_install() {
 atomic_install "$REPO_ROOT/target/release/emu8086-native" "$BIN_DIR/emu8086-native" 755
 atomic_install "$REPO_ROOT/target/release/emu8086-lsp" "$BIN_DIR/emu8086-lsp" 755
 atomic_install "$SCRIPT_DIR/update-local.sh" "$BIN_DIR/emu8086-native-update" 755
-atomic_install "$SCRIPT_DIR/emu8086-native.svg" "$ICON_DIR/emu8086-native.svg" 644
+if [ -f "$REPO_ROOT/assets/emu8086-native.png" ]; then
+  atomic_install "$REPO_ROOT/assets/emu8086-native.png" "$ICON_DIR/emu8086-native.png" 644
+fi
 
 APP_VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$REPO_ROOT/src-tauri/Cargo.toml" | head -n1)"
 cat > "${APP_DIR}/emu8086-native.desktop.tmp.$$" <<EOF
@@ -45,7 +47,7 @@ cat > "${APP_DIR}/emu8086-native.desktop.tmp.$$" <<EOF
 Type=Application
 Name=Emu8086 Native
 GenericName=8086 Microprocessor Emulator & Assembler
-Comment=Native Rust 8086 Assembler, Disassembler, Debugger and Virtual Devices (v${APP_VERSION} / v4.08 parity)
+Comment=Native Rust 8086 Assembler, Disassembler, Debugger and Virtual Devices (v${APP_VERSION})
 Exec=env GDK_BACKEND=x11,wayland ${BIN_DIR}/emu8086-native
 TryExec=${BIN_DIR}/emu8086-native
 Icon=emu8086-native
