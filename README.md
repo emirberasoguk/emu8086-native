@@ -26,7 +26,15 @@ GPU-rendered pure-Rust 8086 IDE, smart analysis layer, and emulator built on `an
 | `src-tauri/` | Core `emu8086_core` library without GTK3 GUI (assembler, CPU, interrupts, devices) |
 | `spikes/` | Early Rune UI prototypes and demo experiments |
 | `emu8086-mcp/` | Python MCP server and course/oracle tools |
+| `screenshots/` | GPU-rendered Rune UI screenshots (`screenshots/rune/`, `screenshots/rune_classic/`) |
 | `specs/` | Reverse-engineering specifications for `emu8086 v4.08` |
+
+### Screenshots
+
+![Rune IDE](screenshots/rune/ide-tr.png)
+![LED Display & Screen](screenshots/rune/run-led-screen.png)
+![Win95 Theme](screenshots/rune/win95-theme.png)
+![VGA Mode 13h](screenshots/rune/vga-13h.png)
 
 ### Requirements & Build
 
@@ -64,7 +72,15 @@ cargo run --release -p emu8086-rune
 | `src-tauri/` | GTK3 GUI içermeyen çekirdek `emu8086_core` kütüphanesi (assembler, CPU, kesmeler, aygıtlar) |
 | `spikes/` | Rune arayüz prototipleri ve demo çalışmaları |
 | `emu8086-mcp/` | Python tabanlı MCP sunucusu ve ders/oracle araçları |
+| `screenshots/` | GPU ile çizilmiş Rune arayüzü ekran görüntüleri (`screenshots/rune/`, `screenshots/rune_classic/`) |
 | `specs/` | `emu8086 v4.08` tersine mühendislik teknik şartnameleri |
+
+### Ekran Görüntüleri
+
+![Rune IDE](screenshots/rune/ide-tr.png)
+![LED Ekran ve Çıktı](screenshots/rune/run-led-screen.png)
+![Win95 Teması](screenshots/rune/win95-theme.png)
+![VGA Mod 13h](screenshots/rune/vga-13h.png)
 
 ### Gereksinimler ve Derleme
 
