@@ -1,37 +1,32 @@
-# emu8086-replica
+# emu8086-native
 
-Bit-for-bit `emu8086 v4.08` uyumlu 8086/80186/8087 assembler, disassembler, CPU emülatörü, sanal donanım aygıtları ve MCP araç takımının tek çatı altında toplanmış deposu.
+Bit-for-bit `emu8086 v4.08` uyumlu 8086/80186/8087 assembler, disassembler, CPU emülatörü, sanal donanım aygıtları, LSP sunucusu ve MCP araç takımı. Bu `main` dalı GTK3/Cairo Win95 masaüstü uygulamasını içerir.
 
-## Depo Yapısı
+## Dallar
+
+| Dal | Arayüz / Teknoloji | İçerik |
+| :--- | :--- | :--- |
+| **`main`** *(bu dal)* | Native Rust + GTK3/Cairo | Ana sürüm: `emu8086-native` Win95 masaüstü uygulaması, `emu8086_core`, `emu8086-lsp`, `emu8086-mcp` |
+| `egui` | Saf Rust (`eframe`/`egui`) | GTK bağımlılığı olmayan çapraz platform arayüz (`crates/emu8086-gui`), `emu8086_core`, `emu8086-lsp` |
+| `rune` | Saf Rust (`anomalyco/rune` GPU) | GPU hızlandırmalı arayüz (`crates/emu8086-rune`), `crates/emu8086-smart`, `emu8086_core` |
+| `javascript` | React 19 + Vite + TypeScript | Bağımsız web IDE, sanal aygıtlar ve CLI (`src/`, `tests/`) |
+
+## Depo Yapısı (`main`)
 
 | Dizin / Dosya | İçerik | Durum |
 | :--- | :--- | :--- |
-| `src-tauri/` | Native Rust (`emu8086-core` + `emu8086-native` GTK3/Cairo Win95 çoklu pencere uygulaması ve CLI) | Aktif çekirdek (`main` dalı). |
-| `crates/emu8086-lsp/` | Saf Rust 8086 dil sunucusu (LSP) | Aktif bileşen (`main` dalı). |
-| `emu8086-mcp/` | Python tabanlı MCP sunucusu, ders/ödev denetim motoru ve `emu8086.exe` oracle araçları | Aktif araç takımı (`/home/emir/.local/bin/emu8086-mcp` üzerinden çalışır). |
+| `src-tauri/` | Native Rust (`emu8086-core` + `emu8086-native` GTK3/Cairo Win95 çoklu pencere uygulaması ve CLI) | Aktif çekirdek. |
+| `crates/emu8086-lsp/` | Saf Rust 8086 dil sunucusu (LSP) | Aktif bileşen. |
+| `emu8086-mcp/` | Python tabanlı MCP sunucusu, ders/ödev denetim motoru ve `emu8086.exe` oracle araçları | Aktif araç takımı. |
 | `specs/` | `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT` ve VB6 formları için tersine mühendislik teknik şartnameleri | Referans dokümantasyon. |
 | `screenshots/` | Native GTK3/Win95 pencere doğrulama görüntüleri | Görsel referans. |
 | `assets/`, `packaging/` | Linux/Windows/macOS GTK3 ve LSP paketleme yapılandırmaları | Aktif dağıtım dosyaları. |
 
-Diğer arayüz ve deneyim dalları: `typescript` (React/Vite web IDE & CLI), `egui` (`crates/emu8086-gui`), `rune` (`spikes/rune-demos` GPU UI).
-
-## Geliştirme Politikası ve Yol Haritası
-
-### TypeScript / React Sürümü (Donduruldu)
-Kök dizindeki TypeScript ve React projesi çalışır durumdadır ve `npm test` parite testleriyle doğrulanmaktadır. Ancak özel olarak istenmediği sürece bu katmanda yeni özellik veya arayüz geliştirmesi yapılmayacaktır; depo içindeki varlığı referans ve geriye dönük parite testi içindir.
-
-### Native Rust Sürümü ve Çapraz Platform Planı
-`src-tauri/` altındaki Native Rust motoru şu an Linux üzerinde saf GTK3/Cairo FFI ile çalışır. Bu aşamada mevcut kod tabanında yeni bir mimari değişikliğe gidilmemektedir.
-
-Sonraki adımlar için planlanan hedefler:
-1. **Tam Native Platform Desteği:** Windows, macOS ve tüm Linux dağıtımları (GTK/sistem kütüphanesi sürüm farklarından bağımsız olacak şekilde) için doğrudan native düzeyde derleme ve çalıştırma desteği sağlamak.
-2. **Rune Dalı (`rune` branch) Seçeneği:** Arayüz ve pencere katmanını Linux'a özgü GTK3 FFI yerine GPU hızlandırmalı saf Rust UI (`rune`) ile yeniden kurgulamak için ayrı bir Git dalı açılıp geliştirmenin o dal üzerinden sürdürülmesi planlanmaktadır.
-
 ## Doğrulanmış Parite ve Kalite Durumu
 
-- **Resmi `emu8086 v4.08` Örnekleri (`examples/*.asm`):** Hem Rust (`emu8086-native`) hem TypeScript derleyicisinde **83 / 84** örnek hatasız derlenir (kalan tek dosya FASM sözdizimine özel `fasm_compatibility.asm` olup orijinal `emu8086.exe` entegre derleyicisinde de hata verir).
+- **Resmi `emu8086 v4.08` Örnekleri (`examples/*.asm`):** Rust (`emu8086-native`) derleyicisinde **83 / 84** örnek hatasız derlenir (kalan tek dosya FASM sözdizimine özel `fasm_compatibility.asm` olup orijinal `emu8086.exe` entegre derleyicisinde de hata verir).
 - **Bit-for-Bit Oracle Doğrulaması:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com` ve `test_seg.exe` gerçek `emu8086.exe v4.08` çıktılarıyla baytı baytına eşleşir.
-- **Testler:** Rust tarafında `15/15` (`cargo test`), TypeScript tarafında `19/19` (`npm test`) geçmektedir.
+- **Testler:** Rust tarafında `15/15` (`cargo test`) geçmektedir.
 
 ## Kurulum (İşletim Sistemi ve Dağıtıma Göre)
 
@@ -175,11 +170,8 @@ cargo build --release -p emu8086-native -p emu8086-lsp
 ./target/release/emu8086-native
 ```
 
-### TypeScript / Web Referans Sürümü (Sadece Doğrulama İçin)
-```bash
-npm test
-npm run build
-```
+### Web IDE / TypeScript Sürümü (`javascript` Dalı)
+Web arayüzü ve TypeScript CLI için `javascript` dalına geçin (`git checkout javascript`).
 
 ### `emu8086-mcp` Testleri
 ```bash
