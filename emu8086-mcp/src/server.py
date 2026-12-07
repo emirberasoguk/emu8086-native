@@ -3,7 +3,7 @@
 
 Provides full 8086/emu8086 execution, step-by-step register/flag tracing,
 emu8086 v4.08 static linting, real Bottles emu8086.exe batch verification,
-official documentation/interrupt/device/example lookup, 8086 course search,
+official documentation/interrupt/device/example lookup, 8086 reference & notes search,
 automated lab exercise grading, and direct export to Bottles emu8086.
 """
 
@@ -211,7 +211,7 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "emu8086_lint",
-        "description": "Static analyzer tuned specifically for emu8086 v4.08 syntax quirks and 8086 exam traps (illegal MOV DS/@DATA, mem-to-mem, invalid [reg], 8-bit PUSH, missing DEFINE_PRINT_NUM_UNS, stale DX/AH before DIV, missing '$' in INT 21h/09h, PUSH OFFSET sign-ext bug).",
+        "description": "Static analyzer tuned specifically for emu8086 v4.08 syntax quirks and common 8086 assembly pitfalls (illegal MOV DS/@DATA, mem-to-mem, invalid [reg], 8-bit PUSH, missing DEFINE_PRINT_NUM_UNS, stale DX/AH before DIV, missing '$' in INT 21h/09h, PUSH OFFSET sign-ext bug).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -280,7 +280,7 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "emu8086_search_course",
-        "description": "Search 8086 Microprocessors course PDFs, parsed lecture notes (Weeks 1-7 + Archive Weeks 1-14), and exam patterns.",
+        "description": "Search bundled 8086/emu8086 technical reference notes and optional local study notes (configured via EMU8086_NOTES_DIR).",
         "inputSchema": {
             "type": "object",
             "properties": {

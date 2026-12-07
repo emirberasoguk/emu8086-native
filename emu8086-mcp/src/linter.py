@@ -1,4 +1,4 @@
-"""Static Linter specifically tuned for emu8086 v4.08 & 8086 8086 Exam Traps."""
+"""Static Linter tuned for emu8086 v4.08 syntax quirks and common 8086 assembly traps."""
 
 from __future__ import annotations
 import re

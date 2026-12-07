@@ -17,7 +17,7 @@ from server import tool_grade_exercise, tool_run
 
 
 def test_prof_com_array_inc():
-    # Verbatim from Loop & register arithmetic test
+    # Loop & register arithmetic test
     code = """
     org 100h
     LEA BX, dizi1
@@ -42,7 +42,7 @@ def test_prof_com_array_inc():
 
 
 def test_prof_exe_scasb_proc():
-    # Verbatim from PROC + extra segment ES:DI test (boslukbul PROC + extra segment ES:DI)
+    # PROC + extra segment ES:DI test
     code = """
     data segment
       bosluksayisi db 0
@@ -90,7 +90,7 @@ def test_prof_exe_scasb_proc():
 
 
 def test_prof_int10_sayac_offset():
-    # Verbatim from String length + PUSH/POP CX + INT 10h test (sayac - offset metin + PUSH/POP CX + INT 10h)
+    # String length + PUSH/POP CX + INT 10h test
     code = """
     org 100h
     lea SI, metin
@@ -121,7 +121,7 @@ def test_prof_int10_sayac_offset():
 
 
 def test_prof_macro_local():
-    # Verbatim from String/memory indexing test
+    # String/memory indexing test
     code = """
     M1 MACRO
     LOCAL tag1, tag2
