@@ -27,7 +27,12 @@ Pure-Rust (`eframe`/`egui`) cross-platform desktop IDE and emulator compatible b
 | `emu8086-mcp/` | Python MCP server and course/oracle tools |
 | `packaging/emu8086-gui/` | Linux/macOS/Windows packaging files for `emu8086` |
 | `packaging/emu8086-lsp/` | Packaging scripts and editor configs for `emu8086-lsp` |
+| `screenshots/` | `egui` IDE screenshot (`screenshots/egui/`) |
 | `specs/` | Reverse-engineering specifications for `emu8086 v4.08` |
+
+### Screenshots
+
+![egui IDE](screenshots/egui/01_egui_ide.png)
 
 ### Build & Run
 
@@ -70,7 +75,12 @@ Bit-for-bit `emu8086 v4.08` uyumlu 8086/80186/8087 assembler, disassembler, CPU 
 | `emu8086-mcp/` | Python tabanlı MCP sunucusu ve ders/oracle araçları |
 | `packaging/emu8086-gui/` | `emu8086` uygulaması için Linux/macOS/Windows paketleme dosyaları |
 | `packaging/emu8086-lsp/` | `emu8086-lsp` paketleme betikleri ve editör yapılandırmaları |
+| `screenshots/` | `egui` IDE ekran görüntüsü (`screenshots/egui/`) |
 | `specs/` | `emu8086 v4.08` tersine mühendislik teknik şartnameleri |
+
+### Ekran Görüntüleri
+
+![egui IDE](screenshots/egui/01_egui_ide.png)
 
 ### Derleme ve Çalıştırma
 
