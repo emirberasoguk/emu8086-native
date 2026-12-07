@@ -34,6 +34,12 @@ Bit-for-bit `emu8086 v4.08`-compatible 8086/80186/8087 assembler, disassembler, 
 - **Bit-for-Bit Oracle Verification:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com`, and `test_seg.exe` match `emu8086.exe v4.08` byte for byte.
 - **Tests:** `15/15` Rust tests pass (`cargo test`).
 
+### Screenshots
+
+![Main Editor Window (v0.1.4)](screenshots/native_win95/01_frmMain.png)
+![Emulator Window (v0.1.4)](screenshots/native_win95/02_frmEmulation.png)
+![Screen Window (v0.1.4)](screenshots/native_win95/03_frmScreen.png)
+
 ### Installation (by OS and Distribution)
 
 Prebuilt installers and archives are published on [GitHub Releases](https://github.com/emirberasoguk/emu8086-native/releases/latest). Every package includes both **`emu8086-native`** (GTK3/Cairo Win95 GUI + CLI) and **`emu8086-lsp`**.
@@ -198,6 +204,12 @@ Bit-for-bit `emu8086 v4.08` uyumlu 8086/80186/8087 assembler, disassembler, CPU 
 - **Resmi `emu8086 v4.08` Örnekleri (`examples/*.asm`):** `emu8086-native` derleyicisinde **83 / 84** örnek hatasız derlenir (kalan tek dosya FASM sözdizimine özel `fasm_compatibility.asm` olup orijinal `emu8086.exe` entegre derleyicisinde de hata verir).
 - **Bit-for-Bit Oracle Doğrulaması:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com` ve `test_seg.exe` gerçek `emu8086.exe v4.08` çıktılarıyla baytı baytına eşleşir.
 - **Testler:** Rust tarafında `15/15` (`cargo test`) geçmektedir.
+
+### Ekran Görüntüleri
+
+![Ana Editör Penceresi (v0.1.4)](screenshots/native_win95/01_frmMain.png)
+![Emülatör Penceresi (v0.1.4)](screenshots/native_win95/02_frmEmulation.png)
+![Ekran Penceresi (v0.1.4)](screenshots/native_win95/03_frmScreen.png)
 
 ### Kurulum (İşletim Sistemi ve Dağıtıma Göre)
 
