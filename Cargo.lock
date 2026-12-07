@@ -812,7 +812,6 @@ dependencies = [
 name = "emu8086-native"
 version = "4.8.0"
 dependencies = [
- "libc",
  "serde",
  "serde_json",
 ]
