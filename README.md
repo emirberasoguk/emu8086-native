@@ -1,8 +1,59 @@
-# emu8086-native — javascript Dalı
+# emu8086-native — javascript
+
+[English](#english) | [Türkçe](#türkçe)
+
+---
+
+## English
+
+Standalone React 19 + Vite 6 + TypeScript web IDE, virtual hardware devices, and Node CLI (`src/cli/index.ts`) compatible bit-for-bit with `emu8086 v4.08`. Requires only Node.js (no Rust or GTK needed).
+
+### Branches
+
+| Branch | UI / Stack | Contents |
+| :--- | :--- | :--- |
+| `main` | Native Rust + GTK3/Cairo | Primary release: `emu8086-native` Win95 desktop app, `emu8086_core`, `emu8086-lsp`, `emu8086-mcp` |
+| `egui` | Pure Rust (`eframe`/`egui`) | Cross-platform desktop IDE without GTK dependencies (`crates/emu8086-gui`), `emu8086_core`, `emu8086-lsp` |
+| `rune` | Pure Rust (`anomalyco/rune` GPU) | GPU-rendered IDE (`crates/emu8086-rune`), `crates/emu8086-smart`, `emu8086_core` |
+| **`javascript`** *(this branch)* | React 19 + Vite + TypeScript | Standalone web IDE, virtual devices, and CLI (`src/`, `tests/`) |
+
+### Directory Structure
+
+| Path | Contents |
+| :--- | :--- |
+| `src/core/` | 8086 assembler, preprocessor, encoder, disassembler, CPU executor, and BIOS/DOS interrupts |
+| `src/devices/` | Virtual devices: LED display, traffic lights, stepper motor, robot, thermometer, printer, simple I/O, and VGA |
+| `src/ui/` | React Win95 web IDE with registers, memory, flags, and screen panels |
+| `src/cli/` | Command-line runner for assembling and executing `.asm` files (`src/cli/index.ts`) |
+| `tests/` | Vitest correctness, virtual device, and `emu8086.exe` oracle parity suite (`25/25` passing) |
+| `specs/` | Reverse-engineering specifications for `emu8086 v4.08` |
+
+### Setup, Run & Tests
+
+```bash
+# Install dependencies
+npm ci
+
+# Start the Vite dev server (default port: 4086)
+npm run dev
+
+# Run the Vitest suite (3 files, 25 tests)
+npm test
+
+# Type-check and build for production
+npm run build
+
+# Run an assembly file from the CLI
+npm run cli -- <file.asm>
+```
+
+---
+
+## Türkçe
 
 Bit-for-bit `emu8086 v4.08` uyumlu 8086 assembler, disassembler, CPU emülatörü, sanal donanım aygıtları ve Node CLI'dan oluşan bağımsız React 19 + Vite 6 + TypeScript web IDE sürümü. Yalnızca Node.js gerektirir; Rust veya GTK kurulumu gerekmez.
 
-## Dallar
+### Dallar
 
 | Dal | Arayüz / Teknoloji | İçerik |
 | :--- | :--- | :--- |
@@ -11,7 +62,7 @@ Bit-for-bit `emu8086 v4.08` uyumlu 8086 assembler, disassembler, CPU emülatör�
 | `rune` | Saf Rust (`anomalyco/rune` GPU) | GPU hızlandırmalı arayüz (`crates/emu8086-rune`), `crates/emu8086-smart`, `emu8086_core` |
 | **`javascript`** *(bu dal)* | React 19 + Vite + TypeScript | Bağımsız web IDE, sanal aygıtlar ve CLI (`src/`, `tests/`) |
 
-## Dizin Yapısı
+### Dizin Yapısı
 
 | Dizin / Dosya | İçerik |
 | :--- | :--- |
@@ -22,7 +73,7 @@ Bit-for-bit `emu8086 v4.08` uyumlu 8086 assembler, disassembler, CPU emülatör�
 | `tests/` | Vitest doğruluk, sanal aygıt ve gerçek `emu8086.exe` oracle parite testleri (`25/25` test geçer) |
 | `specs/` | `emu8086 v4.08` tersine mühendislik teknik şartnameleri |
 
-## Kurulum, Çalıştırma ve Testler
+### Kurulum, Çalıştırma ve Testler
 
 ```bash
 # Bağımlılıkları kur
