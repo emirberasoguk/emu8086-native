@@ -2,17 +2,12 @@
 name = "emu8086-native"
 version = "4.8.0"
 edition = "2021"
-description = "100% Pure Native Linux Bit-for-Bit emu8086 v4.08 Microprocessor Assembler & Emulator (Rust + Native GTK3/Cairo Win95 Multi-Window GUI, Zero Web)"
+description = "100% Pure Native Bit-for-Bit emu8086 v4.08 Microprocessor Assembler & Emulator Core Library"
 
 [lib]
 name = "emu8086_core"
 path = "src/lib.rs"
 
-[[bin]]
-name = "emu8086-native"
-path = "src/main.rs"
-
 [dependencies]
-libc = "0.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
