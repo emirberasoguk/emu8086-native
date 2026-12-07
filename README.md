@@ -1,8 +1,179 @@
 # emu8086-native
 
+[English](#english) | [Türkçe](#türkçe)
+
+---
+
+## English
+
+Bit-for-bit `emu8086 v4.08`-compatible 8086/80186/8087 assembler, disassembler, CPU emulator, virtual hardware devices, LSP server, and MCP toolkit. This `main` branch holds the native Rust GTK3/Cairo Win95 desktop application.
+
+### Branches
+
+| Branch | UI / Stack | Contents |
+| :--- | :--- | :--- |
+| **`main`** *(this branch)* | Native Rust + GTK3/Cairo | Primary release: `emu8086-native` Win95 desktop app, `emu8086_core`, `emu8086-lsp`, `emu8086-mcp` |
+| `egui` | Pure Rust (`eframe`/`egui`) | Cross-platform desktop IDE without GTK dependencies (`crates/emu8086-gui`), `emu8086_core`, `emu8086-lsp` |
+| `rune` | Pure Rust (`anomalyco/rune` GPU) | GPU-rendered IDE (`crates/emu8086-rune`), `crates/emu8086-smart`, `emu8086_core` |
+| `javascript` | React 19 + Vite + TypeScript | Standalone web IDE, virtual devices, and CLI (`src/`, `tests/`) |
+
+### Repository Structure (`main`)
+
+| Path | Contents | Status |
+| :--- | :--- | :--- |
+| `src-tauri/` | Native Rust (`emu8086_core` + `emu8086-native` GTK3/Cairo Win95 multi-window app and CLI) | Active core. |
+| `crates/emu8086-lsp/` | Pure-Rust 8086 language server (LSP 3.17) | Active component. |
+| `emu8086-mcp/` | Python MCP server, course/assignment linter, and `emu8086.exe` oracle tools | Active toolkit. |
+| `specs/` | Reverse-engineering specifications for `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT`, and VB6 forms | Reference docs. |
+| `screenshots/` | Native GTK3/Win95 window verification screenshots | Visual reference. |
+| `assets/`, `packaging/` | Linux/Windows/macOS GTK3 and LSP packaging files | Active distribution configs. |
+
+### Verified Parity & Quality
+
+- **Official `emu8086 v4.08` Examples (`examples/*.asm`):** **83 / 84** examples assemble cleanly in `emu8086-native` (the single remaining file is `fasm_compatibility.asm`, which uses FASM syntax and also fails in the original `emu8086.exe` integrated assembler).
+- **Bit-for-Bit Oracle Verification:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com`, and `test_seg.exe` match `emu8086.exe v4.08` byte for byte.
+- **Tests:** `15/15` Rust tests pass (`cargo test`).
+
+### Installation (by OS and Distribution)
+
+Prebuilt installers and archives are published on [GitHub Releases](https://github.com/emirberasoguk/emu8086-native/releases/latest). Every package includes both **`emu8086-native`** (GTK3/Cairo Win95 GUI + CLI) and **`emu8086-lsp`**.
+
+#### Windows 10 / 11 (x86_64)
+
+No external dependencies (GTK, MSYS2, etc.) are required; all DLLs, themes, and schemas are bundled.
+
+**Option 1: Installer (Recommended)**
+1. Download **`emu8086-native-windows-x86_64-setup.exe`** from Releases.
+2. Run the installer (if Windows SmartScreen prompts, choose *More info → Run anyway*).
+3. Launch **emu8086 Native** from the Start Menu or Desktop shortcut.
+
+**Option 2: Portable Archive**
+1. Download **`emu8086-native-windows-x86_64-portable.zip`** and extract it.
+2. Run `bin\emu8086-native.exe` directly.
+
+#### macOS (Apple Silicon — M1 / M2 / M3 / M4)
+
+All GTK3/Cairo `.dylib` libraries are bundled inside the `.app` package; Homebrew is not required.
+
+1. Download and open **`emu8086-native-macos-arm64.dmg`** from Releases.
+2. Drag **`emu8086-native.app`** into **Applications**.
+3. Since the app is not notarized with an Apple Developer certificate, clear the quarantine flag once if Gatekeeper blocks launch:
+   ```bash
+   xattr -cr /Applications/emu8086-native.app
+   ```
+4. Open **emu8086 Native** from Applications.
+
+#### Ubuntu / Debian / Linux Mint / Pop!_OS (`.deb`)
+
+1. Download **`emu8086-native-linux-x86_64.deb`** from Releases.
+2. Install via `apt` (resolves GTK3 dependencies automatically):
+   ```bash
+   sudo apt update
+   sudo apt install ./emu8086-native-linux-x86_64.deb
+   ```
+3. Launch **emu8086 Native** from your application menu or run `emu8086-native`.
+
+#### Fedora / RHEL / Rocky / AlmaLinux (`.rpm`)
+
+1. Download **`emu8086-native-linux-x86_64.rpm`** from Releases.
+2. Install via `dnf` (installs `gtk3` and `cairo` automatically):
+   ```bash
+   sudo dnf install ./emu8086-native-linux-x86_64.rpm
+   ```
+3. Launch from your application menu or run `emu8086-native`.
+
+#### openSUSE Tumbleweed / Leap (`.rpm`)
+
+1. Download **`emu8086-native-linux-x86_64.rpm`**.
+2. Install via `zypper`:
+   ```bash
+   sudo zypper install --allow-unsigned-rpm ./emu8086-native-linux-x86_64.rpm
+   ```
+
+#### Arch Linux / CachyOS / Manjaro / EndeavourOS (`PKGBUILD`)
+
+Build and install directly using `packaging/emu8086-native/PKGBUILD`:
+
+```bash
+git clone https://github.com/emirberasoguk/emu8086-native.git
+cd emu8086-native
+makepkg -si -p packaging/emu8086-native/PKGBUILD
+```
+
+Or use the generic `.tar.gz` archive below after installing `sudo pacman -S gtk3 cairo`.
+
+#### Other Linux Distributions (`.tar.gz`)
+
+1. Ensure GTK3 and Cairo runtime libraries are installed (`gtk3` / `libgtk-3-0`).
+2. Download and install **`emu8086-native-linux-x86_64.tar.gz`**:
+   ```bash
+   tar -xzf emu8086-native-linux-x86_64.tar.gz
+   install -Dm755 emu8086-native ~/.local/bin/emu8086-native
+   install -Dm755 emu8086-lsp ~/.local/bin/emu8086-lsp
+   ```
+3. Optionally install the desktop launcher and icon:
+   ```bash
+   install -Dm644 packaging/emu8086-native/emu8086-native.svg ~/.local/share/icons/hicolor/scalable/apps/emu8086-native.svg
+   install -Dm644 packaging/emu8086-native/emu8086-native.desktop ~/.local/share/applications/emu8086-native.desktop
+   update-desktop-database ~/.local/share/applications
+   ```
+
+#### Standalone 8086 Language Server (`emu8086-lsp`)
+
+For 8086 diagnostics and editor support in VS Code, Neovim, Helix, or Zed without the desktop GUI:
+- **Linux (`x86_64` / `aarch64`):** `emu8086-lsp-*-unknown-linux-musl.tar.gz` (static musl build, zero dependencies)
+- **Windows (`x86_64` / `aarch64`):** `emu8086-lsp-*-pc-windows-msvc.zip`
+- **macOS (`x86_64` / `aarch64`):** `emu8086-lsp-*-apple-darwin.tar.gz`
+
+#### Verify Downloads (SHA256)
+
+```bash
+sha256sum -c SHA256SUMS-native.txt --ignore-missing
+```
+
+### Building from Source & Tests
+
+#### Linux
+```bash
+# Debian/Ubuntu: sudo apt install libgtk-3-dev libcairo2-dev pkg-config
+# Fedora:        sudo dnf install gtk3-devel cairo-devel pkgconf
+# Arch/CachyOS:  sudo pacman -S gtk3 cairo pkgconf
+
+cargo test -p emu8086-native -p emu8086-lsp
+cargo build --release -p emu8086-native -p emu8086-lsp
+./target/release/emu8086-native
+```
+
+#### Windows (MSYS2 UCRT64)
+```bash
+pacman -S mingw-w64-ucrt-x86_64-gtk3 mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-gcc
+cargo build --release -p emu8086-native -p emu8086-lsp
+./target/release/emu8086-native.exe
+```
+
+#### macOS (Homebrew)
+```bash
+brew install gtk+3 pkg-config
+export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig:$(brew --prefix)/share/pkgconfig"
+cargo build --release -p emu8086-native -p emu8086-lsp
+./target/release/emu8086-native
+```
+
+#### Web IDE / TypeScript Version (`javascript` Branch)
+Switch to the `javascript` branch (`git checkout javascript`) for the React/Vite web IDE and TypeScript CLI.
+
+#### `emu8086-mcp` Tests
+```bash
+python3 emu8086-mcp/tests/test_engine.py
+```
+
+---
+
+## Türkçe
+
 Bit-for-bit `emu8086 v4.08` uyumlu 8086/80186/8087 assembler, disassembler, CPU emülatörü, sanal donanım aygıtları, LSP sunucusu ve MCP araç takımı. Bu `main` dalı GTK3/Cairo Win95 masaüstü uygulamasını içerir.
 
-## Dallar
+### Dallar
 
 | Dal | Arayüz / Teknoloji | İçerik |
 | :--- | :--- | :--- |
@@ -11,28 +182,28 @@ Bit-for-bit `emu8086 v4.08` uyumlu 8086/80186/8087 assembler, disassembler, CPU 
 | `rune` | Saf Rust (`anomalyco/rune` GPU) | GPU hızlandırmalı arayüz (`crates/emu8086-rune`), `crates/emu8086-smart`, `emu8086_core` |
 | `javascript` | React 19 + Vite + TypeScript | Bağımsız web IDE, sanal aygıtlar ve CLI (`src/`, `tests/`) |
 
-## Depo Yapısı (`main`)
+### Depo Yapısı (`main`)
 
 | Dizin / Dosya | İçerik | Durum |
 | :--- | :--- | :--- |
-| `src-tauri/` | Native Rust (`emu8086-core` + `emu8086-native` GTK3/Cairo Win95 çoklu pencere uygulaması ve CLI) | Aktif çekirdek. |
-| `crates/emu8086-lsp/` | Saf Rust 8086 dil sunucusu (LSP) | Aktif bileşen. |
+| `src-tauri/` | Native Rust (`emu8086_core` + `emu8086-native` GTK3/Cairo Win95 çoklu pencere uygulaması ve CLI) | Aktif çekirdek. |
+| `crates/emu8086-lsp/` | Saf Rust 8086 dil sunucusu (LSP 3.17) | Aktif bileşen. |
 | `emu8086-mcp/` | Python tabanlı MCP sunucusu, ders/ödev denetim motoru ve `emu8086.exe` oracle araçları | Aktif araç takımı. |
 | `specs/` | `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT` ve VB6 formları için tersine mühendislik teknik şartnameleri | Referans dokümantasyon. |
 | `screenshots/` | Native GTK3/Win95 pencere doğrulama görüntüleri | Görsel referans. |
 | `assets/`, `packaging/` | Linux/Windows/macOS GTK3 ve LSP paketleme yapılandırmaları | Aktif dağıtım dosyaları. |
 
-## Doğrulanmış Parite ve Kalite Durumu
+### Doğrulanmış Parite ve Kalite Durumu
 
-- **Resmi `emu8086 v4.08` Örnekleri (`examples/*.asm`):** Rust (`emu8086-native`) derleyicisinde **83 / 84** örnek hatasız derlenir (kalan tek dosya FASM sözdizimine özel `fasm_compatibility.asm` olup orijinal `emu8086.exe` entegre derleyicisinde de hata verir).
+- **Resmi `emu8086 v4.08` Örnekleri (`examples/*.asm`):** `emu8086-native` derleyicisinde **83 / 84** örnek hatasız derlenir (kalan tek dosya FASM sözdizimine özel `fasm_compatibility.asm` olup orijinal `emu8086.exe` entegre derleyicisinde de hata verir).
 - **Bit-for-Bit Oracle Doğrulaması:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com` ve `test_seg.exe` gerçek `emu8086.exe v4.08` çıktılarıyla baytı baytına eşleşir.
 - **Testler:** Rust tarafında `15/15` (`cargo test`) geçmektedir.
 
-## Kurulum (İşletim Sistemi ve Dağıtıma Göre)
+### Kurulum (İşletim Sistemi ve Dağıtıma Göre)
 
-Tüm hazır kurulum paketleri [GitHub Releases](https://github.com/emirberasoguk/emu8086-native/releases/latest) sayfasında yayınlanır. Paketlerin tamamı hem **`emu8086-native`** (GTK3/Cairo Win95 arayüzü + CLI) hem de **`emu8086-lsp`** (8086 dil sunucusu) içerir.
+Tüm hazır kurulum paketleri [GitHub Releases](https://github.com/emirberasoguk/emu8086-native/releases/latest) sayfasında yayınlanır. Paketlerin tamamı hem **`emu8086-native`** (GTK3/Cairo Win95 arayüzü + CLI) hem de **`emu8086-lsp`** içerir.
 
-### Windows 10 / 11 (x86_64)
+#### Windows 10 / 11 (x86_64)
 
 Ekstra hiçbir kütüphane (GTK, MSYS2 vb.) kurmanız gerekmez; tüm DLL, tema ve şema dosyaları paketin içindedir.
 
@@ -45,9 +216,7 @@ Ekstra hiçbir kütüphane (GTK, MSYS2 vb.) kurmanız gerekmez; tüm DLL, tema v
 1. **`emu8086-native-windows-x86_64-portable.zip`** dosyasını indirip bir klasöre çıkarın.
 2. `bin\emu8086-native.exe` dosyasını doğrudan çalıştırın.
 
----
-
-### macOS (Apple Silicon — M1 / M2 / M3 / M4)
+#### macOS (Apple Silicon — M1 / M2 / M3 / M4)
 
 Tüm GTK3/Cairo `.dylib` dosyaları `.app` paketinin içine gömülüdür; Homebrew kurmanız gerekmez.
 
@@ -59,9 +228,7 @@ Tüm GTK3/Cairo `.dylib` dosyaları `.app` paketinin içine gömülüdür; Homeb
    ```
 4. Uygulamalar klasöründen **emu8086 Native**'i açın.
 
----
-
-### Ubuntu / Debian / Linux Mint / Pop!_OS (`.deb`)
+#### Ubuntu / Debian / Linux Mint / Pop!_OS (`.deb`)
 
 1. Releases sayfasından **`emu8086-native-linux-x86_64.deb`** dosyasını indirin.
 2. Terminalde kurun (`apt` eksik GTK3 bağımlılıklarını otomatik yükler):
@@ -71,9 +238,7 @@ Tüm GTK3/Cairo `.dylib` dosyaları `.app` paketinin içine gömülüdür; Homeb
    ```
 3. Uygulama menüsünden **emu8086 Native**'i açın veya terminalden `emu8086-native` yazın.
 
----
-
-### Fedora / RHEL / Rocky / AlmaLinux (`.rpm`)
+#### Fedora / RHEL / Rocky / AlmaLinux (`.rpm`)
 
 1. Releases sayfasından **`emu8086-native-linux-x86_64.rpm`** dosyasını indirin.
 2. Terminalde kurun (`dnf` gereken `gtk3` ve `cairo` paketlerini otomatik kurar):
@@ -82,9 +247,7 @@ Tüm GTK3/Cairo `.dylib` dosyaları `.app` paketinin içine gömülüdür; Homeb
    ```
 3. Uygulama menüsünden veya `emu8086-native` komutuyla başlatın.
 
----
-
-### openSUSE Tumbleweed / Leap (`.rpm`)
+#### openSUSE Tumbleweed / Leap (`.rpm`)
 
 1. **`emu8086-native-linux-x86_64.rpm`** dosyasını indirin.
 2. Terminalde kurun:
@@ -92,9 +255,7 @@ Tüm GTK3/Cairo `.dylib` dosyaları `.app` paketinin içine gömülüdür; Homeb
    sudo zypper install --allow-unsigned-rpm ./emu8086-native-linux-x86_64.rpm
    ```
 
----
-
-### Arch Linux / CachyOS / Manjaro / EndeavourOS (`PKGBUILD`)
+#### Arch Linux / CachyOS / Manjaro / EndeavourOS (`PKGBUILD`)
 
 Depo içindeki `packaging/emu8086-native/PKGBUILD` ile doğrudan paket oluşturup kurabilirsiniz:
 
@@ -106,11 +267,9 @@ makepkg -si -p packaging/emu8086-native/PKGBUILD
 
 Ya da derlemeden kurmak isterseniz aşağıdaki genel `.tar.gz` yöntemini kullanıp `sudo pacman -S gtk3 cairo` kurmanız yeterlidir.
 
----
+#### Diğer Tüm Linux Dağıtımları (`.tar.gz`)
 
-### Diğer Tüm Linux Dağıtımları (`.tar.gz`)
-
-1. Sisteminizde GTK3 ve Cairo kütüphanelerinin kurulu olduğundan emin olun (`gtk3`/`libgtk-3-0`).
+1. Sisteminizde GTK3 ve Cairo kütüphanelerinin kurulu olduğundan emin olun (`gtk3` / `libgtk-3-0`).
 2. **`emu8086-native-linux-x86_64.tar.gz`** dosyasını indirip kurun:
    ```bash
    tar -xzf emu8086-native-linux-x86_64.tar.gz
@@ -124,26 +283,22 @@ Ya da derlemeden kurmak isterseniz aşağıdaki genel `.tar.gz` yöntemini kulla
    update-desktop-database ~/.local/share/applications
    ```
 
----
-
-### Yalnızca 8086 Dil Sunucusu (`emu8086-lsp`)
+#### Yalnızca 8086 Dil Sunucusu (`emu8086-lsp`)
 
 VS Code, Neovim, Helix veya Zed içinde 8086 sözdizimi/hata denetimi için masaüstü uygulaması olmadan tek başına `emu8086-lsp` indirilebilir:
 - **Linux (`x86_64` / `aarch64`):** `emu8086-lsp-*-unknown-linux-musl.tar.gz` (statik derleme, bağımlılık yok)
 - **Windows (`x86_64` / `aarch64`):** `emu8086-lsp-*-pc-windows-msvc.zip`
 - **macOS (`x86_64` / `aarch64`):** `emu8086-lsp-*-apple-darwin.tar.gz`
 
-### İndirme Bütünlüğü Doğrulama (SHA256)
+#### İndirme Bütünlüğü Doğrulama (SHA256)
 
 ```bash
 sha256sum -c SHA256SUMS-native.txt --ignore-missing
 ```
 
----
+### Kaynaktan Derleme ve Testler
 
-## Kaynaktan Derleme ve Testler
-
-### Linux
+#### Linux
 ```bash
 # Debian/Ubuntu: sudo apt install libgtk-3-dev libcairo2-dev pkg-config
 # Fedora:        sudo dnf install gtk3-devel cairo-devel pkgconf
@@ -154,15 +309,14 @@ cargo build --release -p emu8086-native -p emu8086-lsp
 ./target/release/emu8086-native
 ```
 
-### Windows (MSYS2 UCRT64)
-MSYS2 UCRT64 terminalinde:
+#### Windows (MSYS2 UCRT64)
 ```bash
 pacman -S mingw-w64-ucrt-x86_64-gtk3 mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-gcc
 cargo build --release -p emu8086-native -p emu8086-lsp
 ./target/release/emu8086-native.exe
 ```
 
-### macOS (Homebrew)
+#### macOS (Homebrew)
 ```bash
 brew install gtk+3 pkg-config
 export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig:$(brew --prefix)/share/pkgconfig"
@@ -170,10 +324,10 @@ cargo build --release -p emu8086-native -p emu8086-lsp
 ./target/release/emu8086-native
 ```
 
-### Web IDE / TypeScript Sürümü (`javascript` Dalı)
+#### Web IDE / TypeScript Sürümü (`javascript` Dalı)
 Web arayüzü ve TypeScript CLI için `javascript` dalına geçin (`git checkout javascript`).
 
-### `emu8086-mcp` Testleri
+#### `emu8086-mcp` Testleri
 ```bash
 python3 emu8086-mcp/tests/test_engine.py
 ```
