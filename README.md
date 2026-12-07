@@ -26,7 +26,12 @@ Standalone React 19 + Vite 6 + TypeScript web IDE, virtual hardware devices, and
 | `src/ui/` | React Win95 web IDE with registers, memory, flags, and screen panels |
 | `src/cli/` | Command-line runner for assembling and executing `.asm` files (`src/cli/index.ts`) |
 | `tests/` | Vitest correctness, virtual device, and `emu8086.exe` oracle parity suite (`25/25` passing) |
+| `screenshots/` | Web IDE screenshot (`screenshots/web/`) |
 | `specs/` | Reverse-engineering specifications for `emu8086 v4.08` |
+
+### Screenshots
+
+![Web IDE](screenshots/web/01_web_ide.png)
 
 ### Setup, Run & Tests
 
@@ -71,7 +76,12 @@ Bit-for-bit `emu8086 v4.08` uyumlu 8086 assembler, disassembler, CPU emülatör�
 | `src/ui/` | React tabanlı Win95 web IDE, yazmaç, bellek, bayrak ve ekran panelleri |
 | `src/cli/` | Komut satırından `.asm` derleme ve çalıştırma aracı (`src/cli/index.ts`) |
 | `tests/` | Vitest doğruluk, sanal aygıt ve gerçek `emu8086.exe` oracle parite testleri (`25/25` test geçer) |
+| `screenshots/` | Web IDE ekran görüntüsü (`screenshots/web/`) |
 | `specs/` | `emu8086 v4.08` tersine mühendislik teknik şartnameleri |
+
+### Ekran Görüntüleri
+
+![Web IDE](screenshots/web/01_web_ide.png)
 
 ### Kurulum, Çalıştırma ve Testler
 
