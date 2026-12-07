@@ -595,10 +595,17 @@ msg db 'Pure Rust Native Win95 emu8086 v4.08 - Screen OK!$'
             a.aux.mem_win.present();
             a.tools.evaluator.present();
             a.tools.ascii_win.present();
+            a.dev_wins.led_win.present();
+            a.dev_wins.traffic_win.present();
+            a.dev_wins.stepper_win.present();
+            a.dev_wins.robot_win.present();
+            a.dev_wins.thermo_win.present();
             a.main_win.win.present();
             a.refresh_all();
         });
 
+        flush_gtk_events();
+        flush_gtk_events();
         flush_gtk_events();
 
         let mut targets: Vec<(&'static str, *mut GtkWidget)> = Vec::new();
@@ -623,6 +630,8 @@ msg db 'Pure Rust Native Win95 emu8086 v4.08 - Screen OK!$'
         for (name, widget) in targets {
             gtk_widget_queue_draw(widget);
             flush_gtk_events();
+        flush_gtk_events();
+        flush_gtk_events();
             let p = out_dir.join(name);
             let p_str = p.to_string_lossy().into_owned();
             if capture_widget_png(widget, &p_str).is_ok() {
