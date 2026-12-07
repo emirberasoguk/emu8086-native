@@ -11,8 +11,8 @@ import tempfile
 from typing import Any, Dict, List, Optional
 
 
-WINE_PREFIX = Path("$WINE_PREFIX")
-WINE_BIN = Path("$WINE_BIN")
+WINE_PREFIX = Path(os.environ.get("EMU8086_WINE_PREFIX", str(Path.home() / ".var/app/com.usebottles.bottles/data/bottles/bottles/Emu8086")))
+WINE_BIN = Path(os.environ.get("EMU8086_WINE_BIN", str(Path.home() / ".var/app/com.usebottles.bottles/data/bottles/runners/soda-11.0-10/bin/wine")))
 EMU8086_ROOT = WINE_PREFIX / "drive_c" / "emu8086"
 EMU8086_DOCS = EMU8086_ROOT / "documentation"
 EMU8086_EXAMPLES = EMU8086_ROOT / "examples"
@@ -20,8 +20,8 @@ EMU8086_INC = EMU8086_ROOT / "inc"
 EMU8086_MYBUILD = EMU8086_ROOT / "MyBuild"
 EMU8086_MYSOURCE = EMU8086_ROOT / "MySource"
 
-COURSE_CURRENT_DIR = Path("$EMU8086_NOTES_DIR")
-MCP_DATA_DIR = Path("$EMU8086_MCP_DATA_DIR")
+COURSE_NOTES_DIR = Path(os.environ["EMU8086_NOTES_DIR"]) if os.environ.get("EMU8086_NOTES_DIR") else None
+MCP_DATA_DIR = Path(os.environ.get("EMU8086_MCP_DATA_DIR", str(Path(__file__).resolve().parent.parent / "data")))
 
 
 class _TextExtractor(HTMLParser):
@@ -275,14 +275,11 @@ def search_examples(query: str, include_code: bool = False, limit: int = 8) -> D
 
 
 def search_course_notes(query: str, limit: int = 6) -> Dict[str, Any]:
-    """Search 8086 current notes and optional local notes."""
+    """Search bundled 8086/emu8086 reference notes and optional user-provided notes directory (EMU8086_NOTES_DIR)."""
     terms = [t.lower() for t in re.split(r"\s+", query.strip()) if len(t) >= 2]
     search_files: List[Path] = []
-    if COURSE_CURRENT_DIR.exists():
-        search_files.extend(sorted((COURSE_CURRENT_DIR / ".parsed").glob("*.md")))
-        hz = COURSE_CURRENT_DIR / "notes.md"
-        if hz.exists():
-            search_files.append(hz)
+    if COURSE_NOTES_DIR and COURSE_NOTES_DIR.exists():
+        search_files.extend(sorted(COURSE_NOTES_DIR.rglob("*.md")))
     if MCP_DATA_DIR.exists():
         search_files.extend(sorted(MCP_DATA_DIR.glob("*.md")))
 
